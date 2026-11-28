@@ -280,7 +280,7 @@ export default function AdminUsersPage() {
 
   return (
     <div data-component="AdminUsersPage" className="admin-users__container_01 space-y-6">
-      <AdminHeading title="Users" description="Browse server accounts and inspect user details." />
+      <AdminHeading title="Users" description="Browse accounts, inspect user details and manage roles." />
       <div className="space-y-2">
         <label htmlFor="user-search" className="text-sm font-medium">Search by name or email</label>
         <Input
@@ -332,9 +332,6 @@ export default function AdminUsersPage() {
             )}
           </AdminTable>
           <Pagination page={meta.page} totalPages={meta.totalPages} total={meta.total} onPage={setPage} />
-          <p className="text-sm text-muted-foreground">
-            Role changes, account blocking and audit events are currently unavailable.
-          </p>
         </>
       )}
       {selectedId && (

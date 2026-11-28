@@ -44,8 +44,10 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
   const [resetOpen, setResetOpen] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const pathname = usePathname();
+  const showDemoControls = pathname !== ROUTES.ADMIN.USERS;
   React.useEffect(() => {
     setMessage("");
+    setResetOpen(false);
   }, [pathname]);
   return (
     <Context.Provider value={{ state, dispatch, announce: setMessage }}>
@@ -62,10 +64,12 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
               <p className="font-display text-lg font-bold">Admin Workspace</p>
             </div>
           </div>
-          <Button variant="outline" onClick={() => setResetOpen(true)}>
-            <RotateCcw aria-hidden="true" className="mr-2 h-4 w-4" />
-            Reset Changes
-          </Button>
+          {showDemoControls && (
+            <Button variant="outline" onClick={() => setResetOpen(true)}>
+              <RotateCcw aria-hidden="true" className="mr-2 h-4 w-4" />
+              Reset Changes
+            </Button>
+          )}
         </div>
         <nav
           aria-label="Admin navigation"
@@ -97,10 +101,10 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
               : "sr-only"
           }
         >
-          {message}
+          {showDemoControls && message}
         </p>
         {children}
-        {resetOpen && (
+        {showDemoControls && resetOpen && (
           <ConfirmDemo
             title="Reset all frontend changes?"
             confirmLabel="Reset Changes"
