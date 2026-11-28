@@ -77,7 +77,7 @@ export function QuizPlacementSection({
             >
               <div className="quiz-placement__summary_01 min-w-0 space-y-2">
                 <h4 className="quiz-placement__quiz-title_01 break-words font-display text-sm font-bold text-foreground">
-                  {quiz.title}
+                  {quiz.title || "Untitled quiz"}
                 </h4>
                 <Badge
                   variant="outline"
@@ -92,7 +92,7 @@ export function QuizPlacementSection({
                   type="button"
                   variant="outline"
                   size="sm"
-                  aria-label={`Edit quiz: ${quiz.title}`}
+                  aria-label={`Edit quiz: ${quiz.title || "Untitled quiz"}`}
                   disabled={disabled}
                   onClick={(event) => onEdit(quiz, event.currentTarget)}
                   className="quiz-placement__edit_01"
@@ -103,7 +103,7 @@ export function QuizPlacementSection({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  aria-label={`Remove quiz: ${quiz.title}`}
+                  aria-label={`Remove quiz: ${quiz.title || "Untitled quiz"}`}
                   disabled={disabled}
                   onClick={(event) => onRemove(quiz, event.currentTarget)}
                   className="quiz-placement__remove_01 text-destructive hover:text-destructive"

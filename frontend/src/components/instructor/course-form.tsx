@@ -24,7 +24,7 @@ import {
   type MaterialDrafts,
 } from "@/lib/instructor-material";
 import { MOCK_INSTRUCTOR_COURSES } from "@/lib/mock-instructor-courses";
-import { cloneQuizDraft, createQuizDraft, describeQuizPlacement, pruneQuizDrafts, type InstructorQuizDraft, type QuizPlacement } from "@/lib/instructor-quiz";
+import { cloneQuizDraft, createQuizDraft, describeQuizPlacement, pruneQuizDrafts, validateQuizDraft, type InstructorQuizDraft, type QuizPlacement } from "@/lib/instructor-quiz";
 import { cn } from "@/lib/utils";
 import { pruneAssignmentDrafts, type AssignmentDrafts } from "@/lib/instructor-assignment";
 import type { Course } from "@/types/course";
@@ -253,18 +253,61 @@ export function CourseForm(props: CourseFormProps) {
     } : {}) });
   };
 
+  const openedQuiz = React.useRef<InstructorQuizDraft | null>(null);
+  const leavingQuiz = React.useRef(false);
+  React.useEffect(() => {
+    function syncView() {
+      const url = new URL(location.href);
+      const id = url.searchParams.get("quiz");
+      const quiz = quizzes.find(item => item.id === id) ?? (openedQuiz.current?.id === id ? openedQuiz.current : null);
+      if (!id && editingQuiz && quizEditorDirty && !leavingQuiz.current && !window.confirm("Leave and discard unsaved changes?")) {
+        history.forward();
+        return;
+      }
+      leavingQuiz.current = false;
+      if (id && !quiz) {
+        url.searchParams.delete("quiz");
+        history.replaceState(null, "", url);
+      }
+      setEditingQuiz(quiz);
+      if (!quiz) requestAnimationFrame(() => quizTriggerRef.current?.focus());
+    }
+    window.addEventListener("popstate", syncView);
+    return () => window.removeEventListener("popstate", syncView);
+  }, [editingQuiz, quizEditorDirty, quizzes]);
+  React.useEffect(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.has("quiz")) {
+      url.searchParams.delete("quiz");
+      history.replaceState(null, "", url);
+    }
+  }, []);
+
   const restoreQuizFocus = () => {
     if (quizTriggerRef.current?.isConnected) quizTriggerRef.current.focus();
     else document.getElementById("course-title")?.focus();
   };
   const closeQuizEditor = () => {
-    setEditingQuiz(null);
+    history.back();
+    leavingQuiz.current = true;
     setQuizEditorDirty(false);
     requestAnimationFrame(restoreQuizFocus);
   };
   const openQuizEditor = (quiz: InstructorQuizDraft, trigger: HTMLButtonElement) => {
     quizTriggerRef.current = trigger;
+    const url = new URL(location.href);
+    url.searchParams.set("quiz", quiz.id);
+    history.pushState(null, "", url);
+    openedQuiz.current = quiz;
     setEditingQuiz(cloneQuizDraft(quiz));
+    window.scrollTo(0, 0);
+  };
+  const saveQuiz = (draft: InstructorQuizDraft) => {
+    allowLeaveRef.current = false;
+    setQuizzes((previous) => previous.some((quiz) => quiz.id === draft.id)
+      ? previous.map((quiz) => quiz.id === draft.id ? cloneQuizDraft(draft) : quiz)
+      : [...previous, cloneQuizDraft(draft)]);
+    setPreview(null);
   };
   const renderQuizzes = (placement: QuizPlacement) => (
     <QuizPlacementSection
@@ -281,7 +324,18 @@ export function CourseForm(props: CourseFormProps) {
 
   return (
     <div data-component="CourseForm" className="course-form__container_01 min-h-screen bg-background pb-16">
-      <div className="course-form__content_01 mx-auto max-w-7xl space-y-8 px-4 pt-6 sm:px-6 lg:px-8">
+      {editingQuiz && (
+          <QuizEditor key={editingQuiz.id} initialValue={editingQuiz}
+            placementLabel={describeQuizPlacement(editingQuiz.placement, values.title, chapters)}
+            onDirtyChange={setQuizEditorDirty}
+            onCheckpoint={saveQuiz}
+            onClose={closeQuizEditor}
+            onApply={(draft) => {
+              saveQuiz(draft);
+              closeQuizEditor();
+            }} />
+        )}
+      <div hidden={Boolean(editingQuiz)} className="course-form__content_01 mx-auto max-w-7xl space-y-8 px-4 pt-6 sm:px-6 lg:px-8">
         <div className="course-form__header_01 space-y-2">
           <h1 className="course-form__title_01 font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
             {mode === "edit" ? "Edit Course" : "Create Course"}
@@ -350,6 +404,13 @@ export function CourseForm(props: CourseFormProps) {
                       aria-describedby="course-publication-notice"
                       onChange={(event) => {
                         allowLeaveRef.current = false;
+                        if (event.target.checked) {
+                          const incomplete = quizzes.find(quiz => Object.keys(validateQuizDraft(quiz)).length > 0);
+                          if (incomplete) {
+                            window.alert(`Complete “${incomplete.title || "Untitled quiz"}” before publishing the course.`);
+                            return;
+                          }
+                        }
                         setIsPublished(event.target.checked);
                         setPreview(null);
                       }} className="course-form__publication-input_01 peer sr-only" />
@@ -515,21 +576,6 @@ export function CourseForm(props: CourseFormProps) {
             }} />
         )}
 
-        {editingQuiz && (
-          <QuizEditor key={editingQuiz.id} initialValue={editingQuiz}
-            placementLabel={describeQuizPlacement(editingQuiz.placement, values.title, chapters)}
-            onDirtyChange={setQuizEditorDirty}
-            onClose={closeQuizEditor}
-            onApply={(draft) => {
-              allowLeaveRef.current = false;
-              setQuizzes((previous) => previous.some((quiz) => quiz.id === draft.id)
-                ? previous.map((quiz) => quiz.id === draft.id ? cloneQuizDraft(draft) : quiz)
-                : [...previous, cloneQuizDraft(draft)]);
-              setPreview(null);
-              closeQuizEditor();
-            }} />
-        )}
-
         <dialog ref={quizRemoveDialogRef} aria-labelledby="course-remove-quiz-title" aria-describedby="course-remove-quiz-message"
           onCancel={(event) => { event.preventDefault(); setPendingQuizRemoval(null); }}
           onClose={restoreQuizFocus}
@@ -563,6 +609,7 @@ export function CourseForm(props: CourseFormProps) {
           </div>
         </dialog>
 
+      </div>
         <dialog ref={dialogRef} aria-labelledby="course-leave-title" aria-describedby="course-leave-message"
           onCancel={() => setPendingHref(null)}
           className="course-form__dialog_01 w-[calc(100%_-_2rem)] max-w-md rounded-[15px] border border-border bg-card p-6 text-card-foreground shadow-lg backdrop:bg-black/50">
@@ -579,7 +626,6 @@ export function CourseForm(props: CourseFormProps) {
             }}>Leave Without Saving</Button>
           </div>
         </dialog>
-      </div>
     </div>
   );
 }

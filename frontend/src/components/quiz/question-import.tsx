@@ -16,12 +16,13 @@ import {
 import { cn } from "@/lib/utils";
 
 interface QuestionImportProps {
+  defaultPoints: string;
   onConfirm: (questions: ImportedQuestion[]) => void;
 }
 
 const OPTION_LABELS = ["A", "B", "C", "D"] as const;
 
-export function QuestionImport({ onConfirm }: QuestionImportProps) {
+export function QuestionImport({ onConfirm, defaultPoints }: QuestionImportProps) {
   const id = React.useId();
   const [isExpanded, setIsExpanded] = React.useState(false);
   const [isReading, setIsReading] = React.useState(false);
@@ -93,7 +94,7 @@ export function QuestionImport({ onConfirm }: QuestionImportProps) {
       setSheets(nextSheets);
       if (nextSheets.length === 1) {
         setSheetIndex("0");
-        setResult(validateQuestionImportSheet(nextSheets[0]));
+        setResult(validateQuestionImportSheet(nextSheets[0], defaultPoints));
       }
     } catch (error) {
       if (!isCurrent()) return;
@@ -116,7 +117,7 @@ export function QuestionImport({ onConfirm }: QuestionImportProps) {
     const sheet = sheets[Number(value)];
     if (!sheet) return;
     try {
-      setResult(validateQuestionImportSheet(sheet));
+      setResult(validateQuestionImportSheet(sheet, defaultPoints));
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "This worksheet could not be validated.");
     }
@@ -148,7 +149,7 @@ export function QuestionImport({ onConfirm }: QuestionImportProps) {
             </a>
             <p id={`${id}-columns`} className="question-import__columns_01 text-muted-foreground">
               Required columns: Question, A, B, C, D, Correct. Correct must be A, B, C, or D.
-              {" "}Points is optional (defaults to 1); positive fractional points are supported. Explanation is optional.
+              {" "}Points is optional. Explanation is optional.
               {" "}Choose a CSV or XLSX file up to 10 MiB.
             </p>
           </div>

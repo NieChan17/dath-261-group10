@@ -1,4 +1,4 @@
-import type { QuestionDraft } from "@/lib/instructor-quiz";
+import { validPoints, type QuestionDraft } from "@/lib/instructor-quiz";
 
 export type ImportedQuestion = Omit<QuestionDraft, "id">;
 export interface ImportError { row: number; column?: string; message: string }
@@ -62,7 +62,7 @@ export async function readQuestionImportFile(file: File): Promise<ImportSheet[]>
   }
 }
 
-export function validateQuestionImportSheet(sheet: ImportSheet): ImportResult {
+export function validateQuestionImportSheet(sheet: ImportSheet, defaultPoints = "1"): ImportResult {
   const errors: ImportError[] = [...(sheet.errors || [])];
   const rows: ImportRow[] = [];
   const blankRowCount = sheet.rows.filter(isBlankRow).length;
@@ -114,8 +114,8 @@ export function validateQuestionImportSheet(sheet: ImportSheet): ImportResult {
     }
     const answer = value("correct").trim().toUpperCase();
     if (answer && !/^[A-D]$/.test(answer)) errors.push({ row, column: "Correct", message: "Use exactly one letter: A, B, C, or D." });
-    const points = value("points").trim() ? value("points") : "1";
-    if (!Number.isFinite(Number(points)) || Number(points) <= 0) errors.push({ row, column: "Points", message: "Points must be a positive, finite number." });
+    const points = value("points").trim() ? value("points") : defaultPoints;
+    if (!validPoints(points)) errors.push({ row, column: "Points", message: "Use 0 to 999999.99 points with up to two decimal places." });
     rows.push({ row, question: {
       prompt: value("question"),
       options: [value("a"), value("b"), value("c"), value("d")],
@@ -137,7 +137,7 @@ function isValidImportedQuestion(question: ImportedQuestion): boolean {
   return typeof question.prompt === "string" && Boolean(question.prompt.trim()) &&
     Array.isArray(question.options) && question.options.length === 4 && question.options.every((option) => typeof option === "string" && Boolean(option.trim())) &&
     typeof question.correctOptionIndex === "number" && Number.isInteger(question.correctOptionIndex) && question.correctOptionIndex >= 0 && question.correctOptionIndex <= 3 &&
-    typeof question.points === "string" && Boolean(question.points.trim()) && Number.isFinite(Number(question.points)) && Number(question.points) > 0 &&
+    typeof question.points === "string" && validPoints(question.points) &&
     (question.explanation === undefined || typeof question.explanation === "string");
 }
 

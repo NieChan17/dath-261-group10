@@ -23,6 +23,7 @@ export type QuestionDraft = Omit<Question, "options" | "points"> & {
 };
 
 export type InstructorQuizDraft = Pick<Quiz, "id" | "courseId" | "title"> & {
+  defaultPoints?: string;
   placement: QuizPlacement;
   settings: QuizSettingsDraft;
   questions: QuestionDraft[];
@@ -66,7 +67,7 @@ export function sameQuizPlacement(a: QuizPlacement, b: QuizPlacement): boolean {
 }
 
 export function quizDraftsEqual(a: InstructorQuizDraft, b: InstructorQuizDraft): boolean {
-  if (a.id !== b.id || a.courseId !== b.courseId || a.title !== b.title || !sameQuizPlacement(a.placement, b.placement)) return false;
+  if (a.defaultPoints !== b.defaultPoints || a.id !== b.id || a.courseId !== b.courseId || a.title !== b.title || !sameQuizPlacement(a.placement, b.placement)) return false;
   const settingKeys: (keyof QuizSettingsDraft)[] = [
     "timeLimitMinutes", "availableFrom", "availableUntil", "unlimitedAttempts", "maxAttempts", "gradingMethod",
   ];
@@ -99,6 +100,29 @@ export function pruneQuizDrafts(drafts: InstructorQuizDraft[], chapters: Course[
 
 function positiveNumber(value: string): boolean {
   return value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) > 0;
+}
+
+export function validPoints(value: string): boolean {
+  const n = Number(value);
+  return value.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 999999.99 && Number(n.toFixed(2)) === n;
+}
+
+export function questionWarning(q: QuestionDraft): string {
+  if (!q.prompt.trim()) return "Missing question text";
+  if (q.correctOptionIndex !== undefined && !q.options[q.correctOptionIndex]?.trim()) return "The correct answer is empty";
+  const empty = q.options.findIndex(option => !option.trim());
+  if (empty >= 0) return "Missing text for option " + "ABCD"[empty];
+  if (q.correctOptionIndex === undefined) return "No correct answer selected";
+  return validPoints(q.points) ? "" : "Invalid points";
+}
+
+export function reorderQuestions(questions: QuestionDraft[], source: string, target: string) {
+  const from = questions.findIndex(q => q.id === source);
+  const to = questions.findIndex(q => q.id === target);
+  if (from < 0 || to < 0 || from === to) return questions;
+  const sorted = [...questions];
+  sorted.splice(to, 0, ...sorted.splice(from, 1));
+  return sorted;
 }
 
 function localDateTime(value: string): number | undefined {
@@ -144,7 +168,7 @@ export function validateQuizDraft(draft: InstructorQuizDraft): QuizErrors {
     }
     if (typeof question.correctOptionIndex !== "number" || !Number.isInteger(question.correctOptionIndex) ||
         question.correctOptionIndex < 0 || question.correctOptionIndex > 3) errors[`${question.id}-correct`] = "Choose one correct answer.";
-    if (!positiveNumber(question.points)) errors[`${question.id}-points`] = "Enter a positive, finite point value.";
+    if (!validPoints(question.points)) errors[`${question.id}-points`] = "Enter a value from 0 to 999999.99 with up to two decimal places.";
   }
   return errors;
 }
