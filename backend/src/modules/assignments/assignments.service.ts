@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as path from 'path';
 import * as fs from 'fs';
 import { DatabaseService } from '../../database/database.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/constants/roles.enum';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
@@ -18,7 +20,10 @@ import { GradeSubmissionDto } from './dto/grade-submission.dto';
 
 @Injectable()
 export class AssignmentsService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly notificationsService?: NotificationsService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // Helper Checks
@@ -713,6 +718,26 @@ export class AssignmentsService {
            DO UPDATE SET is_completed = true, updated_at = NOW()`,
           [sub.student_id, sub.lesson_id, sub.course_id],
         );
+      }
+
+      if (this.notificationsService) {
+        try {
+          await this.notificationsService.create({
+            userId: sub.student_id,
+            type: 'grade_posted',
+            title: 'Bài tập của bạn đã được chấm điểm',
+            message: `Giảng viên đã chấm điểm bài tập: ${totalScore}/${Number(sub.total_points)} điểm (${isPassed ? 'Đạt' : 'Chưa đạt'}).`,
+            data: {
+              submissionId,
+              assignmentId: sub.assignment_id,
+              lessonId: sub.lesson_id,
+              totalScore,
+              isPassed,
+            },
+          });
+        } catch {
+          // Notification delivery failure does not rollback grading
+        }
       }
 
       return {

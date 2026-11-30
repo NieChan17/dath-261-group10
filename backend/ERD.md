@@ -14,6 +14,8 @@ erDiagram
     USERS ||--o{ SUBMISSIONS : "submits"
     USERS ||--o{ DISCUSSION_THREADS : "authors"
     USERS ||--o{ COMMENTS : "writes"
+    USERS ||--o{ NOTIFICATIONS : "receives"
+    USERS ||--o{ ABUSE_REPORTS : "reports"
     USERS ||--o{ QUERY_AUDIT_LOGS : "queries"
 
     COURSES ||--o{ SECTIONS : "contains"
@@ -38,6 +40,9 @@ erDiagram
     ASSIGNMENT_RUBRICS ||--o{ RUBRIC_EVALUATIONS : "measured_in"
     USERS ||--o{ ASSIGNMENT_SUBMISSIONS : "submits"
 
+    DISCUSSION_THREADS ||--o{ COMMENTS : "contains"
+    DISCUSSION_THREADS ||--o{ THREAD_VOTES : "receives"
+    COMMENTS ||--o{ COMMENT_VOTES : "receives"
     MATERIALS ||--o{ MATERIAL_EMBEDDINGS : "vectorized_as"
     COMMENTS ||--o{ COMMENTS : "nested_under"
 
@@ -163,7 +168,14 @@ erDiagram
         uuid author_id FK
         varchar(255) title
         text content
+        boolean is_pinned
+        boolean is_locked
+        boolean is_resolved
+        boolean is_hidden
+        integer view_count
+        integer upvotes
         timestamptz created_at
+        timestamptz updated_at
     }
 
     COMMENTS {
@@ -172,7 +184,39 @@ erDiagram
         uuid author_id FK
         uuid parent_id FK
         text content
+        boolean is_endorsed
+        boolean is_hidden
+        integer upvotes
         timestamptz created_at
+        timestamptz updated_at
+    }
+
+    NOTIFICATIONS {
+        uuid id PK
+        uuid user_id FK
+        varchar(50) type
+        varchar(255) title
+        text message
+        jsonb data
+        boolean is_read
+        timestamptz read_at
+        timestamptz created_at
+    }
+
+    ABUSE_REPORTS {
+        uuid id PK
+        uuid reporter_id FK
+        varchar(30) target_type
+        uuid target_id
+        varchar(50) reason
+        text description
+        varchar(30) status
+        varchar(50) action_taken
+        text resolution_note
+        uuid resolved_by FK
+        timestamptz resolved_at
+        timestamptz created_at
+        timestamptz updated_at
     }
 
     QUERY_AUDIT_LOGS {
@@ -231,8 +275,15 @@ erDiagram
 ### 2.6. Nhóm Tương tác & Thảo luận (Discussion & Community)
 | Thực thể | Thuộc tính chính | Ràng buộc & Ghi chú |
 | :--- | :--- | :--- |
-| **`discussion_threads`** | `id`, `lesson_id`, `author_id`, `title`, `content`, `created_at` | Thảo luận gắn liền ngữ cảnh bài học. FK tới `lessons.id` và `users.id`. |
-| **`comments`** | `id`, `thread_id`, `author_id`, `parent_id`, `content`, `created_at` | Bình luận dạng cây (hỗ trợ nested comments với `parent_id` tự tham chiếu ON DELETE CASCADE). |
+| **`discussion_threads`** | `id`, `lesson_id`, `author_id`, `title`, `content`, `is_pinned`, `is_locked`, `is_resolved`, `is_hidden`, `view_count`, `upvotes`, `created_at`, `updated_at` | Thảo luận gắn liền ngữ cảnh bài học. FK tới `lessons.id` và `users.id`. Hỗ trợ ghim bài và khóa bình luận. |
+| **`comments`** | `id`, `thread_id`, `author_id`, `parent_id`, `content`, `is_endorsed`, `is_hidden`, `upvotes`, `created_at`, `updated_at` | Bình luận dạng cây (hỗ trợ nested comments với `parent_id` tự tham chiếu ON DELETE CASCADE). Hỗ trợ chứng thực từ giảng viên (`is_endorsed`). |
+| **`thread_votes` / `comment_votes`** | `id`, `thread_id` / `comment_id`, `user_id`, `created_at` | Lưu lượt bình chọn (upvotes) của người dùng, UNIQUE(`target_id`, `user_id`). |
+
+### 2.7. Nhóm Thông báo & Báo cáo Vi phạm (Notifications & Abuse Reports)
+| Thực thể | Thuộc tính chính | Ràng buộc & Ghi chú |
+| :--- | :--- | :--- |
+| **`notifications`** | `id`, `user_id`, `type`, `title`, `message`, `data`, `is_read`, `read_at`, `created_at` | Thông báo học tập (điểm bài tập, phản hồi thảo luận, thông báo vi phạm). FK tới `users.id` ON DELETE CASCADE. |
+| **`abuse_reports`** | `id`, `reporter_id`, `target_type`, `target_id`, `reason`, `description`, `status`, `action_taken`, `resolution_note`, `resolved_by`, `resolved_at`, `created_at`, `updated_at` | Báo cáo vi phạm đối với chủ đề, bình luận hoặc người dùng. `status` ∈ ('pending', 'investigating', 'resolved', 'dismissed'). |
 
 ---
 
@@ -247,3 +298,4 @@ erDiagram
 - `V008__updated_at_triggers.sql`: Triggers tự động cập nhật `updated_at`.
 - `V009__course_metadata_and_seeds.sql`: Bổ sung metadata và seed dữ liệu khởi tạo.
 - `V010__assessment_engine_quizzes_assignments.sql`: Mở rộng tính năng làm bài trắc nghiệm tính giờ, chấm tự động trắc nghiệm, bài tập nộp file kèm rubric chấm điểm.
+- `V011__discussions_notifications_abuse_reports.sql`: Bổ sung nâng cấp diễn đàn thảo luận, bình luận lồng nhau, hệ thống thông báo đa kênh và cơ chế báo cáo vi phạm kiểm duyệt nội dung.
