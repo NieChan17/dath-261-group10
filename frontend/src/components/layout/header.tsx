@@ -298,8 +298,6 @@ export function Header() {
       <ChatDrawer
         isOpen={isAiDrawerOpen}
         onClose={() => setIsAiDrawerOpen(false)}
-        courseTitle="EduPulse AI Assistant"
-        currentLessonTitle="General Learning & Systems Support"
       />
     </>
   );
