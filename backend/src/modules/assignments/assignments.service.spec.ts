@@ -406,4 +406,49 @@ describe('AssignmentsService', () => {
       ).resolves.toBeUndefined();
     });
   });
+
+  describe('listAssignments', () => {
+    it('should return published course assignments with student submission status', async () => {
+      const seededAsgId = 'c0310305-0000-0000-0000-000000000001';
+      mockDb.query
+        .mockResolvedValueOnce([
+          {
+            id: seededAsgId,
+            title: 'Architecture & Security Design Document',
+            description: 'Submit design package',
+            allowed_file_types: ['zip', 'pdf'],
+            max_file_size_mb: 25,
+            due_date: null,
+            total_points: 100,
+            pass_score: 50,
+            created_at: new Date().toISOString(),
+            lesson_id: 'c0310302-0000-0000-0000-000000000002',
+            lesson_title: 'System Design Spec',
+            course_id: 'c0310300-0000-0000-0000-000000000001',
+            course_code: 'CO3103',
+            course_title: 'Integrated Software Engineering Project',
+            instructor_id: instructorUser.userId,
+            rubrics_count: 3,
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            assignment_id: seededAsgId,
+            status: 'submitted',
+            total_score: null,
+            is_late: false,
+            submitted_at: new Date().toISOString(),
+            graded_at: null,
+          },
+        ]);
+
+      const res = await service.listAssignments(studentUser);
+
+      expect(res.success).toBe(true);
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0].course.code).toBe('CO3103');
+      expect(res.data[0].rubricsCount).toBe(3);
+      expect(res.data[0].mySubmission?.status).toBe('submitted');
+    });
+  });
 });

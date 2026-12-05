@@ -5,9 +5,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ROUTES } from "@/lib/constants";
 import { extractAuthUser, getCurrentUser, logoutUser } from "@/lib/api/auth";
+import { getUserInitials, resolveHeaderWorkspace } from "@/lib/learner-adapters";
 import type { User } from "@/types/auth";
-import { Bell, LayoutGrid, LogOut, Search, Sparkles } from "lucide-react";
+import { LayoutGrid, LogOut, Search, Sparkles } from "lucide-react";
 import { ChatDrawer } from "@/components/ai/chat-drawer";
+import { NotificationBell } from "@/components/layout/notification-bell";
 
 interface NavItem {
   label: string;
@@ -18,17 +20,43 @@ interface NavItem {
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
+  const [searchQuery, setSearchQuery] = React.useState("");
   const [imgError, setImgError] = React.useState(false);
   const [isAiDrawerOpen, setIsAiDrawerOpen] = React.useState(false);
   const [currentUser, setCurrentUser] = React.useState<User | null>(null);
+  const [savedRole, setSavedRole] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setImgError(false);
+  }, [currentUser?.avatarUrl]);
+
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   React.useEffect(() => {
     let active = true;
+    if (typeof window !== "undefined") {
+      setSavedRole(localStorage.getItem("edupulse_role"));
+    }
     getCurrentUser()
       .then((res) => {
         if (!active) return;
         const user = extractAuthUser(res);
         setCurrentUser(user);
+        if (user && typeof window !== "undefined") {
+          const uiRole = user.role === "student" ? "learner" : user.role;
+          localStorage.setItem("edupulse_role", uiRole);
+          setSavedRole(uiRole);
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -49,6 +77,7 @@ export function Header() {
       localStorage.removeItem("edupulse_role");
       localStorage.removeItem("edupulse_user");
     }
+    setSavedRole(null);
     setCurrentUser(null);
     router.push(ROUTES.LOGIN);
   };
@@ -58,10 +87,12 @@ export function Header() {
     return null;
   }
 
-  // Detect current workspace context
-  const isAdminWorkspace = pathname?.startsWith("/admin");
-  const isInstructorWorkspace = pathname?.startsWith("/instructor");
-  const isPortalPage = pathname === ROUTES.PORTAL;
+  // Detect current workspace context by path and active user role
+  const effectiveRole = currentUser?.role || savedRole;
+  const activeWorkspace = resolveHeaderWorkspace(pathname, effectiveRole);
+  const isPortalPage = activeWorkspace === "portal";
+  const isAdminWorkspace = activeWorkspace === "admin";
+  const isInstructorWorkspace = activeWorkspace === "instructor";
 
   // Dynamic Navigation Items based on Workspace
   let navItems: NavItem[] = [];
@@ -191,32 +222,38 @@ export function Header() {
               <span className="hidden sm:inline">Portals</span>
             </Link>
 
-            {/* Search Input (Hidden on Admin and Portal pages to keep layout clean) */}
-            {!isAdminWorkspace && !isPortalPage && (
-              <div className="header__search_01 relative hidden lg:flex items-center shrink min-w-0">
+            {/* Search Input (Scoped to Learner Workspace to prevent cross-role catalog escape) */}
+            {!isAdminWorkspace && !isInstructorWorkspace && !isPortalPage && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = searchQuery.trim();
+                  router.push(
+                    trimmed
+                      ? `${ROUTES.COURSES}?search=${encodeURIComponent(trimmed)}`
+                      : ROUTES.COURSES,
+                  );
+                }}
+                className="header__search_01 relative hidden lg:flex items-center shrink min-w-0"
+              >
                 <Search className="header__search-icon_01 absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#737686] pointer-events-none shrink-0" />
                 <input
+                  ref={searchInputRef}
                   type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search courses, skills..."
+                  aria-label="Search courses"
                   className="header__search-input_01 h-9.5 w-36 md:w-44 lg:w-52 xl:w-60 rounded-full border border-[#e2e8f0] bg-[#f8f9ff] pl-10 pr-11 text-xs text-[#0b1c30] placeholder:text-[#737686] focus:border-[#2563eb] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 transition-all shrink"
                 />
                 <kbd className="header__search-kbd_01 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none select-none rounded border border-[#c3c6d7] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#737686] shadow-2xs shrink-0">
                   ⌘K
                 </kbd>
-              </div>
+              </form>
             )}
 
             {/* Notification Bell Button */}
-            <button
-              type="button"
-              className="header__bell-btn_01 relative flex h-9 w-9 shrink-0 items-center justify-center text-[#434655] hover:text-[#0b1c30] hover:bg-[#f8f9ff] rounded-full transition-colors cursor-pointer"
-              title="Notifications"
-            >
-              <Bell className="h-5 w-5" />
-              <span className="header__bell-badge_01 absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#ba1a1a] text-[10px] font-bold text-white shadow-xs">
-                3
-              </span>
-            </button>
+            <NotificationBell isAuthenticated={Boolean(currentUser)} />
 
             {/* AI Assistant Icon Button (Learner & Instructor workspaces) */}
             {!isAdminWorkspace && (
@@ -273,18 +310,18 @@ export function Header() {
               <button
                 type="button"
                 className="header__avatar-btn_01 relative h-9 w-9 rounded-full overflow-hidden ring-2 ring-[#e2e8f0] hover:ring-[#2563eb] transition-all bg-[#eff4ff] flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
-                title="View Profile"
+                title={currentUser?.fullName || "View Profile"}
               >
-                {!imgError ? (
+                {currentUser?.avatarUrl && !imgError ? (
                   <img
-                    src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"
-                    alt="Elena Rostova"
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.fullName || "User avatar"}
                     className="h-full w-full object-cover"
                     onError={() => setImgError(true)}
                   />
                 ) : (
                   <span className="font-display font-bold text-xs text-[#2563eb]">
-                    ER
+                    {getUserInitials(currentUser?.fullName, currentUser?.email)}
                   </span>
                 )}
                 <span className="header__avatar-dot_01 absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-[#006a61] ring-2 ring-white" />

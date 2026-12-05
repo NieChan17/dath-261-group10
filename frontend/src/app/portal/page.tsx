@@ -48,7 +48,7 @@ const PORTALS: PortalCardConfig[] = [
     description: "Explore computer science curricula, solve interactive code challenges, and collaborate with peers.",
     href: ROUTES.HOME,
     requiresServerAuth: false,
-    allowedServerRoles: ["student", "instructor", "admin"],
+    allowedServerRoles: ["student"],
     buttonText: "Enter Learner Portal",
     icon: GraduationCap,
     accentColor: "border-[#2563eb] text-[#2563eb] hover:border-[#1d4ed8]",
@@ -103,9 +103,36 @@ const PORTALS: PortalCardConfig[] = [
 export default function PortalPage() {
   const router = useRouter();
   const [loadingPortalId, setLoadingPortalId] = React.useState<string | null>(null);
+  const [portalNotice, setPortalNotice] = React.useState<string | null>(null);
 
   const handleSelectPortal = async (portal: PortalCardConfig) => {
     setLoadingPortalId(portal.id);
+    setPortalNotice(null);
+
+    try {
+      const res = await getCurrentUser();
+      const user = extractAuthUser(res);
+      if (user) {
+        if (portal.allowedServerRoles.includes(user.role)) {
+          if (typeof window !== "undefined") {
+            const uiRole = user.role === "student" ? "learner" : user.role;
+            localStorage.setItem("edupulse_role", uiRole);
+            localStorage.setItem("edupulse_user", JSON.stringify(user));
+          }
+          router.push(portal.href);
+          return;
+        }
+
+        // Active server session belongs to another role: block cross-role portal jump
+        setLoadingPortalId(null);
+        setPortalNotice(
+          `Your active session is signed in as ${user.role.toUpperCase()}. Sign out or sign in with a ${portal.id} account to open ${portal.title}.`,
+        );
+        return;
+      }
+    } catch {
+      // Unauthenticated session proceeds below
+    }
 
     if (!portal.requiresServerAuth) {
       if (typeof window !== "undefined") {
@@ -113,22 +140,6 @@ export default function PortalPage() {
       }
       router.push(portal.href);
       return;
-    }
-
-    try {
-      const res = await getCurrentUser();
-      const user = extractAuthUser(res);
-      if (user && portal.allowedServerRoles.includes(user.role)) {
-        if (typeof window !== "undefined") {
-          const uiRole = user.role === "student" ? "learner" : user.role;
-          localStorage.setItem("edupulse_role", uiRole);
-          localStorage.setItem("edupulse_user", JSON.stringify(user));
-        }
-        router.push(portal.href);
-        return;
-      }
-    } catch {
-      // Unauthenticated session redirects cleanly to role-scoped login
     }
 
     router.push(`/login?role=${portal.id}`);
@@ -148,6 +159,11 @@ export default function PortalPage() {
           <p className="portal__description_01 text-sm sm:text-base text-[#434655] max-w-xl">
             Please choose the appropriate portal for your role to begin your workflow.
           </p>
+          {portalNotice && (
+            <div className="portal__notice_01 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800 max-w-2xl">
+              {portalNotice}
+            </div>
+          )}
         </div>
 
         {/* 3 Portal Cards Grid */}

@@ -14,6 +14,7 @@ import { AssignmentsModule } from './modules/assignments/assignments.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { DiscussionsModule } from './modules/discussions/discussions.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { SandboxModule } from './modules/sandbox/sandbox.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AppController } from './app.controller';
@@ -43,6 +44,7 @@ import { AppController } from './app.controller';
     NotificationsModule,
     DiscussionsModule,
     ReportsModule,
+    SandboxModule,
   ],
   controllers: [AppController],
   providers: [

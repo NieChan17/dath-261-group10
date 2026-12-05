@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Bookmark } from "lucide-react";
 import { ROUTES } from "@/lib/constants";
+import { isUuid } from "@/lib/m5-adapters";
 
 interface HeroBannerProps {
   courseId?: string;
@@ -12,6 +13,7 @@ interface HeroBannerProps {
   currentLesson?: number;
   totalLessons?: number;
   progressPercent?: number;
+  resumeHref?: string;
 }
 
 export function HeroBanner({
@@ -21,7 +23,11 @@ export function HeroBanner({
   currentLesson = 4,
   totalLessons = 12,
   progressPercent = 68,
+  resumeHref,
 }: HeroBannerProps) {
+  const targetResumeHref =
+    resumeHref || (isUuid(courseId) ? ROUTES.LEARN(courseId) : "/my-learning");
+  const notesHref = isUuid(courseId) ? `${ROUTES.LEARN(courseId)}?tab=overview` : ROUTES.ANALYTICS;
   return (
     <div
       data-component="HeroBanner"
@@ -46,7 +52,7 @@ export function HeroBanner({
 
           {/* Action Buttons */}
           <div className="hero-banner__actions_01 flex items-center gap-3">
-            <Link href="/my-learning">
+            <Link href={targetResumeHref}>
               <button
                 type="button"
                 className="hero-banner__resume-btn_01 inline-flex items-center gap-2 rounded-lg bg-white px-5 py-2.5 text-sm font-bold text-[#1d58db] shadow-sm hover:bg-blue-50 transition-all active:scale-[0.98] cursor-pointer"
@@ -55,13 +61,15 @@ export function HeroBanner({
                 <ArrowRight className="h-4 w-4" />
               </button>
             </Link>
-            <button
-              type="button"
-              className="hero-banner__notes-btn_01 inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/15 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/25 transition-all"
-            >
-              <Bookmark className="h-4 w-4" />
-              <span>Notes</span>
-            </button>
+            <Link href={notesHref}>
+              <button
+                type="button"
+                className="hero-banner__notes-btn_01 inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/15 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/25 transition-all cursor-pointer"
+              >
+                <Bookmark className="h-4 w-4" />
+                <span>Notes</span>
+              </button>
+            </Link>
           </div>
         </div>
 

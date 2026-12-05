@@ -7,6 +7,7 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Response } from 'express';
@@ -14,8 +15,14 @@ import { DatabaseService } from '../../database/database.service';
 import { PasswordService } from './security/password.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Role } from '../../common/constants/roles.enum';
-import { getJwtSecrets, isCookieSecure } from '../../common/config/security.config';
+import {
+  getJwtSecrets,
+  isCookieSecure,
+  isStrictEnvironment,
+} from '../../common/config/security.config';
 
 @Injectable()
 export class AuthService {
@@ -221,6 +228,112 @@ export class AuthService {
         permissions: user.permissions,
       },
     };
+  }
+
+  /**
+   * Generate a single-use SHA-256 hashed password reset token (15-minute TTL).
+   * Always responds identically whether or not the email exists to prevent enumeration.
+   */
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const normalizedEmail = dto.email.toLowerCase().trim();
+    const user = await this.db.queryOne<{ id: string; email: string }>(
+      'SELECT id, email FROM users WHERE email = $1',
+      [normalizedEmail],
+    );
+
+    const genericMessage =
+      'If an account with that email exists, recovery instructions have been dispatched (expires in 15 minutes).';
+
+    if (!user) {
+      return {
+        success: true,
+        message: genericMessage,
+        expiresInMinutes: 15,
+      };
+    }
+
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = this.hashResetToken(rawToken);
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    await this.db.transaction(async (client) => {
+      await client.query(
+        'UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL',
+        [user.id],
+      );
+      await client.query(
+        `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3)`,
+        [user.id, tokenHash, expiresAt],
+      );
+    });
+
+    this.logger.log(`Password reset token issued for user ${user.id}`);
+
+    const nodeEnv =
+      this.configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV;
+    const isStrict = isStrictEnvironment(nodeEnv);
+
+    return {
+      success: true,
+      message: genericMessage,
+      expiresInMinutes: 15,
+      ...(isStrict ? {} : { devResetToken: rawToken }),
+    };
+  }
+
+  /**
+   * Verify single-use recovery token and atomically update the user's password hash.
+   */
+  async resetPassword(dto: ResetPasswordDto) {
+    const tokenHash = this.hashResetToken(dto.token.trim());
+    const newPasswordHash = await this.passwordService.hashPassword(
+      dto.newPassword,
+    );
+
+    await this.db.transaction(async (client) => {
+      const tokenRes = await client.query<{
+        id: string;
+        user_id: string;
+        expires_at: Date | string;
+        used_at: Date | string | null;
+      }>(
+        `SELECT id, user_id, expires_at, used_at
+         FROM password_reset_tokens
+         WHERE token_hash = $1
+         FOR UPDATE`,
+        [tokenHash],
+      );
+
+      const tokenRow = tokenRes.rows[0];
+      if (!tokenRow) {
+        throw new BadRequestException('Invalid or expired password reset token');
+      }
+      if (tokenRow.used_at) {
+        throw new BadRequestException('Password reset token has already been used');
+      }
+      if (new Date(tokenRow.expires_at).getTime() <= Date.now()) {
+        throw new BadRequestException('Password reset token has expired');
+      }
+
+      await client.query(
+        'UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2',
+        [newPasswordHash, tokenRow.user_id],
+      );
+      await client.query(
+        'UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1',
+        [tokenRow.id],
+      );
+    });
+
+    return {
+      success: true,
+      message: 'Password has been reset successfully. You can now log in.',
+    };
+  }
+
+  private hashResetToken(rawToken: string): string {
+    return crypto.createHash('sha256').update(rawToken).digest('hex');
   }
 
   private generateTokens(user: { id: string; email: string; role: string; fullName: string }) {

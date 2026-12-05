@@ -1,10 +1,162 @@
 "use client";
 
 import * as React from "react";
-import { Pause, Play, Maximize, Volume2, Sparkles } from "lucide-react";
+import { Pause, Play, Maximize, FileText, ExternalLink, Video } from "lucide-react";
+import type { BackendLessonMaterial } from "@/lib/api/courses";
+import { getUserInitials } from "@/lib/learner-adapters";
 
-export function LecturePlayer() {
+export interface LecturePlayerProps {
+  lessonTitle?: string;
+  sectionTitle?: string;
+  instructorName?: string;
+  durationMinutes?: number;
+  contentType?: string;
+  materials?: BackendLessonMaterial[];
+}
+
+function isPlayableVideoUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return (
+    lower.endsWith(".mp4") ||
+    lower.endsWith(".webm") ||
+    lower.endsWith(".ogg") ||
+    lower.includes("video")
+  );
+}
+
+export function LecturePlayer({
+  lessonTitle,
+  sectionTitle,
+  instructorName,
+  durationMinutes,
+  contentType,
+  materials,
+}: LecturePlayerProps = {}) {
   const [isPlaying, setIsPlaying] = React.useState(true);
+  const hasLiveLesson = Boolean(lessonTitle);
+
+  if (hasLiveLesson) {
+    const primaryMaterial = materials && materials.length > 0 ? materials[0] : null;
+    const isVideoMaterial =
+      primaryMaterial?.type === "video" ||
+      (primaryMaterial && isPlayableVideoUrl(primaryMaterial.file_url));
+
+    return (
+      <div
+        data-component="LecturePlayer"
+        className="lecture-player__container_01 relative flex flex-col justify-between overflow-hidden rounded-[15px] border border-slate-800 bg-[#071322] p-5 sm:p-6 text-white shadow-md min-h-[360px]"
+      >
+        <div className="lecture-player__grid-bg_01 pointer-events-none absolute inset-0 opacity-15 bg-[radial-gradient(#2563eb_1px,transparent_1px)] [background-size:16px_16px]" />
+
+        <div className="lecture-player__top_01 relative z-10 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <span className="rounded bg-black/40 px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-300 border border-slate-700">
+              {contentType || "lecture"}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#004d44] px-2.5 py-0.5 text-[10px] font-bold text-[#86f2e4] border border-teal-500/30">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#00a896]" />
+              {durationMinutes ? `${durationMinutes} min` : "Self-paced"}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-full bg-slate-900/80 px-2.5 py-1 border border-slate-700/80">
+            <span className="h-5 w-5 rounded-full bg-[#2563eb] text-white text-[10px] font-bold flex items-center justify-center">
+              {getUserInitials(instructorName)}
+            </span>
+            <span className="text-xs font-semibold text-slate-200">
+              {instructorName || "EduPulse Faculty"}
+            </span>
+          </div>
+        </div>
+
+        <div className="lecture-player__center_01 relative z-10 my-auto py-5 space-y-4">
+          {sectionTitle && (
+            <div className="inline-block rounded-full bg-[#2563eb]/20 px-3 py-1 border border-[#2563eb]/40 text-[11px] font-mono font-semibold text-blue-300">
+              {sectionTitle}
+            </div>
+          )}
+
+          <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+            {lessonTitle}
+          </h2>
+
+          {isVideoMaterial && primaryMaterial?.file_url ? (
+            <div className="rounded-xl overflow-hidden border border-slate-700 bg-black/50 p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs text-slate-200 min-w-0">
+                <Video className="h-4 w-4 text-teal-400 shrink-0" />
+                <span className="truncate font-mono text-[11px]">
+                  {primaryMaterial.file_url}
+                </span>
+              </div>
+              {primaryMaterial.file_url.startsWith("http") && (
+                <a
+                  href={primaryMaterial.file_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1d4ed8] shrink-0"
+                >
+                  <span>Open Stream</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          ) : primaryMaterial ? (
+            <div className="rounded-xl border border-slate-700 bg-[#0b1c30]/85 p-4 text-left space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-300">
+                  <FileText className="h-4 w-4" />
+                  <span>Lesson Material ({primaryMaterial.type})</span>
+                </span>
+                {primaryMaterial.file_url.startsWith("http") && (
+                  <a
+                    href={primaryMaterial.file_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-blue-300 hover:underline"
+                  >
+                    <span>Open Source</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+              {primaryMaterial.transcript && (
+                <p className="text-xs text-slate-300 leading-relaxed line-clamp-4">
+                  {primaryMaterial.transcript}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs sm:text-sm text-slate-400 max-w-xl">
+              Review the lesson syllabus, interactive QuickCheck assessments, and peer discussions below.
+            </p>
+          )}
+        </div>
+
+        <div className="lecture-player__controls_01 relative z-10 flex items-center justify-between text-xs text-slate-300 pt-2 border-t border-slate-800/70">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsPlaying(!isPlaying)}
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-[#2563eb] text-white hover:bg-blue-600 transition-all active:scale-95 cursor-pointer"
+            >
+              {isPlaying ? (
+                <Pause className="h-3.5 w-3.5 fill-white" />
+              ) : (
+                <Play className="h-3.5 w-3.5 fill-white ml-0.5" />
+              )}
+            </button>
+            <span className="font-mono text-[11px]">
+              {durationMinutes ? `00:00 / ${durationMinutes}:00` : "Interactive Unit"}
+            </span>
+          </div>
+          <span className="text-[11px] font-mono text-teal-400">
+            {materials?.length ? `${materials.length} material(s)` : "Synced with Syllabus"}
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -16,7 +168,6 @@ export function LecturePlayer() {
 
       {/* Top Bar Badges & Instructor */}
       <div className="lecture-player__top_01 relative z-10 flex items-center justify-between">
-        {/* Quality & Live Badges */}
         <div className="flex items-center gap-2">
           <span className="rounded bg-black/40 px-2 py-0.5 text-[10px] font-mono font-bold tracking-wider text-slate-300 border border-slate-700">
             HD 1080p
@@ -27,7 +178,6 @@ export function LecturePlayer() {
           </span>
         </div>
 
-        {/* Instructor Pill */}
         <div className="flex items-center gap-2 rounded-full bg-slate-900/80 px-2.5 py-1 border border-slate-700/80 backdrop-blur-xs">
           <img
             src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"
@@ -54,7 +204,6 @@ export function LecturePlayer() {
           Preserving relative token distance through paired 2D subspace rotation.
         </p>
 
-        {/* LaTeX Math Formula Box */}
         <div className="mt-4 inline-block rounded-lg bg-[#0b1c30]/90 px-6 py-3 border border-teal-500/30 shadow-inner font-mono text-sm sm:text-base text-teal-300">
           <span className="text-pink-400">R_&#123;&theta;,m&#125;^d</span> = diag(
           <span className="text-blue-300">R_&#123;&theta;1,m&#125;</span>, ...,{" "}
@@ -64,18 +213,14 @@ export function LecturePlayer() {
 
       {/* Bottom Video Controls Bar */}
       <div className="lecture-player__controls_01 relative z-10 space-y-2 pt-2">
-        {/* Timeline Scrubber */}
         <div className="relative flex items-center">
           <div className="h-1.5 w-full rounded-full bg-slate-700 overflow-hidden cursor-pointer">
             <div className="h-full w-[50%] rounded-full bg-[#2563eb]" />
           </div>
-          {/* Scrubber thumb */}
           <div className="absolute left-[50%] -translate-x-1/2 h-3.5 w-3.5 rounded-full bg-white shadow-md ring-2 ring-[#2563eb] cursor-pointer" />
         </div>
 
-        {/* Action Controls & Timers */}
         <div className="flex items-center justify-between text-xs text-slate-300 pt-1">
-          {/* Play/Pause & Timers */}
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -95,7 +240,6 @@ export function LecturePlayer() {
             </span>
           </div>
 
-          {/* Player Options (Speed, CC, Fullscreen) */}
           <div className="flex items-center gap-3">
             <button
               type="button"

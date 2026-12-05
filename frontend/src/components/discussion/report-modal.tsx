@@ -1,57 +1,110 @@
 "use client";
 
 import * as React from "react";
-import { X, Flag, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { X, Flag, AlertCircle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api";
+import { createAbuseReport } from "@/lib/api/reports";
+import {
+  isUuid,
+  isValidAbuseReason,
+  REPORT_REASON_OPTIONS,
+} from "@/lib/m5-adapters";
+import type { AbuseReason, AbuseTargetType } from "@/types/report";
 
 interface ReportModalProps {
   isOpen: boolean;
   onClose: () => void;
   itemTitle?: string;
   authorName?: string;
+  targetType?: AbuseTargetType;
+  targetId?: string;
+  onSubmitted?: (mode: "api" | "demo") => void;
 }
-
-const REPORT_REASONS = [
-  { id: "spam", label: "Spam, advertising, or self-promotional content" },
-  { id: "harassment", label: "Harassment, hate speech, or offensive language" },
-  { id: "plagiarism", label: "Academic dishonesty or copyright violation" },
-  { id: "misinformation", label: "Incorrect, harmful, or misleading technical information" },
-  { id: "offtopic", label: "Off-topic or completely irrelevant to this lesson" },
-  { id: "other", label: "Other issue (specify below)" },
-];
 
 export function ReportModal({
   isOpen,
   onClose,
   itemTitle = "Discussion Thread",
   authorName = "Author",
+  targetType = "thread",
+  targetId,
+  onSubmitted,
 }: ReportModalProps) {
-  const [selectedReason, setSelectedReason] = React.useState("spam");
+  const [selectedReason, setSelectedReason] = React.useState<AbuseReason>("spam");
   const [additionalNotes, setAdditionalNotes] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isSubmitted, setIsSubmitted] = React.useState(false);
+  const [submitMode, setSubmitMode] = React.useState<"api" | "demo">("demo");
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setErrorMessage(null);
+      setIsSubmitted(false);
+      setSelectedReason("spam");
+      setAdditionalNotes("");
+    }
+  }, [isOpen, targetId, targetType]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const completeSubmission = (mode: "api" | "demo") => {
+    setSubmitMode(mode);
+    setIsSubmitted(true);
+    onSubmitted?.(mode);
+    setTimeout(() => {
+      setIsSubmitted(false);
+      setAdditionalNotes("");
+      onClose();
+    }, 1400);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage(null);
     setIsSubmitting(true);
 
-    // Simulate sending report payload to moderation service
+    const reason: AbuseReason = isValidAbuseReason(selectedReason)
+      ? selectedReason
+      : "other";
+    const trimmedNotes = additionalNotes.trim();
+
+    if (targetId && isUuid(targetId)) {
+      try {
+        await createAbuseReport({
+          targetType,
+          targetId,
+          reason,
+          ...(trimmedNotes ? { description: trimmedNotes } : {}),
+        });
+        setIsSubmitting(false);
+        completeSubmission("api");
+        return;
+      } catch (err) {
+        if (err instanceof ApiError) {
+          // Real server validation or duplicate report errors should be shown directly
+          if (err.status === 400 || err.status === 404 || err.status === 409) {
+            setErrorMessage(err.message);
+            setIsSubmitting(false);
+            return;
+          }
+          // Fall back gracefully when session is unauthenticated (401) or proxy unreachable (502+)
+        }
+      }
+    }
+
+    // Demo fallback for offline preview or non-UUID mock targets
     setTimeout(() => {
       setIsSubmitting(false);
-      setIsSubmitted(true);
-      setTimeout(() => {
-        setIsSubmitted(false);
-        setAdditionalNotes("");
-        onClose();
-      }, 1400);
-    }, 600);
+      completeSubmission("demo");
+    }, 350);
   };
 
   return (
     <div
       data-component="ReportModal"
+      onClick={onClose}
       className="report-modal__overlay_01 fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in-0 duration-200 select-none"
     >
       <div
@@ -62,7 +115,8 @@ export function ReportModal({
         <button
           type="button"
           onClick={onClose}
-          className="report-modal__close-btn_01 absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-[#737686] hover:bg-[#eff4ff] hover:text-[#0b1c30] transition-colors"
+          className="report-modal__close-btn_01 absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-[#737686] hover:bg-[#eff4ff] hover:text-[#0b1c30] transition-colors cursor-pointer"
+          aria-label="Close report modal"
         >
           <X className="h-4 w-4" />
         </button>
@@ -76,7 +130,9 @@ export function ReportModal({
               Report Submitted
             </h3>
             <p className="text-xs text-[#737686] max-w-xs mx-auto">
-              Thank you for keeping our academic community safe. Our course moderation team will inspect this item.
+              {submitMode === "api"
+                ? "Your report has been saved and queued for instructor/admin moderation review."
+                : "Demo preview mode: Report recorded locally for review demonstration."}
             </p>
           </div>
         ) : (
@@ -91,11 +147,22 @@ export function ReportModal({
                   Report Inappropriate Content
                 </h3>
                 <p className="text-xs text-[#737686] leading-relaxed">
-                  Flagging content by <span className="font-semibold text-[#0b1c30]">{authorName}</span>: &quot;
-                  <span className="italic truncate max-w-[260px] inline-block align-bottom">{itemTitle}</span>&quot;
+                  Flagging {targetType} by{" "}
+                  <span className="font-semibold text-[#0b1c30]">{authorName}</span>: &quot;
+                  <span className="italic truncate max-w-[260px] inline-block align-bottom">
+                    {itemTitle}
+                  </span>
+                  &quot;
                 </p>
               </div>
             </div>
+
+            {errorMessage && (
+              <div className="report-modal__error_01 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                <AlertCircle className="h-4 w-4 shrink-0 text-[#ba1a1a]" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
             {/* Reason Radio Group */}
             <div className="report-modal__reasons_01 space-y-2">
@@ -103,7 +170,7 @@ export function ReportModal({
                 Select Reason for Report
               </label>
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {REPORT_REASONS.map((reason) => (
+                {REPORT_REASON_OPTIONS.map((reason) => (
                   <label
                     key={reason.id}
                     className={`flex items-center gap-3 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
@@ -135,6 +202,7 @@ export function ReportModal({
                 value={additionalNotes}
                 onChange={(e) => setAdditionalNotes(e.target.value)}
                 placeholder="Provide specific details or timestamps to help instructors review..."
+                maxLength={1000}
                 rows={3}
                 className="w-full rounded-xl border border-[#e2e8f0] bg-[#f8f9ff] p-3 text-xs text-[#0b1c30] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
               />

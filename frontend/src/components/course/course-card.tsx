@@ -2,17 +2,22 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Star, ArrowRight, PlayCircle } from "lucide-react";
+import { Star, ArrowRight, PlayCircle, Users } from "lucide-react";
 import { ROUTES } from "@/lib/constants";
+import { isUuid } from "@/lib/m5-adapters";
 
 export interface CourseCardData {
   id: string;
+  code?: string;
   title: string;
   description: string;
   instructor: string;
   lessonsCount: number;
-  rating: number;
+  rating?: number | null;
   category: string;
+  level?: string;
+  enrollmentCount?: number;
+  thumbnailUrl?: string | null;
   isEnrolled?: boolean;
   thumbnailSvgType?: "rag" | "distributed" | "agents" | "k8s" | "vector" | "rust";
 }
@@ -22,6 +27,20 @@ interface CourseCardProps {
 }
 
 export function CourseCard({ course }: CourseCardProps) {
+  const [thumbFailed, setThumbFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setThumbFailed(false);
+  }, [course.thumbnailUrl]);
+
+  const resumeHref = isUuid(course.id) ? ROUTES.LEARN(course.id) : "/my-learning";
+  const hasRealThumb =
+    Boolean(course.thumbnailUrl) &&
+    !thumbFailed &&
+    (course.thumbnailUrl!.startsWith("http://") ||
+      course.thumbnailUrl!.startsWith("https://") ||
+      course.thumbnailUrl!.startsWith("/"));
+
   // Render technical architectural diagram thumbnail based on course type
   const renderThumbnail = () => {
     switch (course.thumbnailSvgType) {
@@ -172,16 +191,39 @@ export function CourseCard({ course }: CourseCardProps) {
       className="course-card__container_01 flex flex-col justify-between rounded-[15px] border border-[#e2e8f0] bg-white p-4 sm:p-5 shadow-sm hover:shadow-md hover:border-[#cbdbf5] transition-all"
     >
       <div className="space-y-3">
-        {/* Schematic Diagram Thumbnail (Clicks to Course Detail) */}
+        {/* Schematic Diagram or Course Thumbnail (Clicks to Course Detail) */}
         <Link href={`/courses/${course.id}`} className="block cursor-pointer">
-          {renderThumbnail()}
+          {hasRealThumb ? (
+            <div className="course-card__thumb-img_01 relative h-40 w-full overflow-hidden rounded-lg border border-[#e2e8f0] bg-[#f8f9ff]">
+              <img
+                src={course.thumbnailUrl!}
+                alt={course.title}
+                className="h-full w-full object-cover"
+                onError={() => setThumbFailed(true)}
+              />
+              {course.code && (
+                <span className="course-card__code-badge_01 absolute top-2.5 left-2.5 rounded-md bg-[#0b1c30]/85 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                  {course.code}
+                </span>
+              )}
+            </div>
+          ) : (
+            renderThumbnail()
+          )}
         </Link>
 
         {/* Title & Description */}
         <div className="space-y-1">
-          <h3 className="course-card__title_01 font-display text-base font-bold text-[#0b1c30] line-clamp-1 hover:text-[#2563eb] transition-colors">
-            <Link href={`/courses/${course.id}`}>{course.title}</Link>
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="course-card__title_01 font-display text-base font-bold text-[#0b1c30] line-clamp-1 hover:text-[#2563eb] transition-colors">
+              <Link href={`/courses/${course.id}`}>{course.title}</Link>
+            </h3>
+            {course.code && !hasRealThumb && (
+              <span className="course-card__code-pill_01 shrink-0 rounded bg-[#eff4ff] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#2563eb] border border-[#dce9ff]">
+                {course.code}
+              </span>
+            )}
+          </div>
           <p className="course-card__desc_01 text-xs text-[#434655] line-clamp-1">
             {course.description}
           </p>
@@ -189,16 +231,23 @@ export function CourseCard({ course }: CourseCardProps) {
 
         {/* Instructor & Lesson Stats */}
         <div className="course-card__meta_01 flex items-center justify-between text-xs text-[#737686] pt-1">
-          <span className="course-card__instructor_01 font-medium text-[#0b1c30]">
+          <span className="course-card__instructor_01 font-medium text-[#0b1c30] truncate max-w-[140px]">
             {course.instructor}
           </span>
-          <div className="course-card__stats_01 flex items-center gap-1.5">
+          <div className="course-card__stats_01 flex items-center gap-1.5 shrink-0">
             <span>{course.lessonsCount} lessons</span>
             <span>•</span>
-            <span className="inline-flex items-center gap-0.5 text-[#0b1c30] font-semibold">
-              <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-              {course.rating.toFixed(1)}
-            </span>
+            {typeof course.rating === "number" ? (
+              <span className="inline-flex items-center gap-0.5 text-[#0b1c30] font-semibold">
+                <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                {course.rating.toFixed(1)}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[#0b1c30] font-semibold">
+                <Users className="h-3 w-3 text-[#2563eb]" />
+                {course.enrollmentCount ?? 0}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -206,7 +255,7 @@ export function CourseCard({ course }: CourseCardProps) {
       {/* Action Button */}
       <div className="course-card__action-wrapper_01 pt-4">
         {course.isEnrolled ? (
-          <Link href="/my-learning" className="w-full">
+          <Link href={resumeHref} className="w-full">
             <button
               type="button"
               className="course-card__resume-btn_01 flex w-full items-center justify-center gap-2 rounded-lg bg-[#2563eb] py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#1d4ed8] transition-colors cursor-pointer active:scale-98"

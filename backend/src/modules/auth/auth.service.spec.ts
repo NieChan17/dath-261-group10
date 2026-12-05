@@ -4,7 +4,13 @@ import { DatabaseService } from '../../database/database.service';
 import { PasswordService } from './security/password.service';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as crypto from 'crypto';
 import { Response } from 'express';
 import { Role } from '../../common/constants/roles.enum';
 
@@ -13,6 +19,10 @@ describe('AuthService', () => {
   let mockDb: {
     query: jest.Mock;
     queryOne: jest.Mock;
+    transaction: jest.Mock;
+  };
+  let mockClient: {
+    query: jest.Mock;
   };
   let mockPasswordService: {
     hashPassword: jest.Mock;
@@ -28,9 +38,13 @@ describe('AuthService', () => {
   let mockResponse: Partial<Response>;
 
   beforeEach(async () => {
+    mockClient = {
+      query: jest.fn(),
+    };
     mockDb = {
       query: jest.fn(),
       queryOne: jest.fn(),
+      transaction: jest.fn(async (cb) => cb(mockClient)),
     };
     mockPasswordService = {
       hashPassword: jest.fn().mockResolvedValue('hashed_pw'),
@@ -194,6 +208,90 @@ describe('AuthService', () => {
         'refresh_token',
         expect.anything(),
       );
+    });
+  });
+
+  describe('forgotPassword', () => {
+    it('should return generic success without DB insert when email is unknown', async () => {
+      mockDb.queryOne.mockResolvedValueOnce(null);
+
+      const result = await service.forgotPassword({ email: 'unknown@example.com' });
+
+      expect(result.success).toBe(true);
+      expect(result.expiresInMinutes).toBe(15);
+      expect((result as any).devResetToken).toBeUndefined();
+      expect(mockDb.transaction).not.toHaveBeenCalled();
+    });
+
+    it('should store SHA-256 hashed token in transaction and expose devResetToken only outside production', async () => {
+      mockDb.queryOne.mockResolvedValueOnce({
+        id: 'student-1',
+        email: 'student@edupulse.hcmut.edu.vn',
+      });
+      mockClient.query.mockResolvedValue({ rows: [] });
+
+      const result = await service.forgotPassword({
+        email: 'Student@edupulse.hcmut.edu.vn ',
+      });
+
+      expect(result.success).toBe(true);
+      expect(typeof result.devResetToken).toBe('string');
+      expect(mockClient.query).toHaveBeenCalledTimes(2);
+      const insertedHash = mockClient.query.mock.calls[1][1][1];
+      const expectedHash = crypto
+        .createHash('sha256')
+        .update(result.devResetToken as string)
+        .digest('hex');
+      expect(insertedHash).toBe(expectedHash);
+    });
+  });
+
+  describe('resetPassword', () => {
+    it('should update password hash and mark token used when valid', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'token-row-1',
+              user_id: 'student-1',
+              expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+              used_at: null,
+            },
+          ],
+        })
+        .mockResolvedValue({ rows: [] });
+
+      const result = await service.resetPassword({
+        token: 'raw-valid-token',
+        newPassword: 'NewStrong@123',
+      });
+
+      expect(result.success).toBe(true);
+      expect(mockPasswordService.hashPassword).toHaveBeenCalledWith('NewStrong@123');
+      expect(mockClient.query).toHaveBeenCalledWith(
+        'UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2',
+        ['hashed_pw', 'student-1'],
+      );
+    });
+
+    it('should reject expired or already used reset tokens', async () => {
+      mockClient.query.mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'token-row-2',
+            user_id: 'student-1',
+            expires_at: new Date(Date.now() - 1000).toISOString(),
+            used_at: null,
+          },
+        ],
+      });
+
+      await expect(
+        service.resetPassword({
+          token: 'expired-token',
+          newPassword: 'NewStrong@123',
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

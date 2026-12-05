@@ -15,6 +15,8 @@ import { Response, Request } from 'express';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -88,5 +90,26 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Unauthorized or invalid token' })
   async getMe(@CurrentUser() user: CurrentUserPayload) {
     return this.authService.getMe(user.userId);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Request a single-use password reset token (15-minute TTL)' })
+  @ApiResponse({ status: 200, description: 'Generic recovery confirmation returned' })
+  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reset user password using a valid single-use recovery token' })
+  @ApiResponse({ status: 200, description: 'Password reset succeeded' })
+  @ApiResponse({ status: 400, description: 'Invalid, used, or expired reset token' })
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto);
   }
 }
