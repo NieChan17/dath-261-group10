@@ -4,19 +4,20 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CitationChip } from "@/components/ai/citation";
+import { askAi } from "@/lib/api/ai";
+import { getMyEnrollments } from "@/lib/api/enrollments";
 import type { ChatMessage } from "@/types/ai";
-import { Sparkles, X, Send, Bot, User, BookOpen, Lightbulb } from "lucide-react";
+import type { UserEnrolledCourse } from "@/types/enrollment";
+import { Sparkles, X, Send, Bot, User } from "lucide-react";
 
 interface ChatDrawerProps {
-  courseTitle?: string;
   currentLessonTitle?: string;
   isOpen: boolean;
   onClose: () => void;
 }
 
 export function ChatDrawer({
-  courseTitle = "Deep Learning & Transformers",
-  currentLessonTitle = "Lesson 3.4: Rotary Positional Embeddings",
+  currentLessonTitle = "Answers come only from the selected course's materials",
   isOpen,
   onClose,
 }: ChatDrawerProps) {
@@ -25,84 +26,84 @@ export function ChatDrawer({
       id: "msg-1",
       sender: "ai",
       content:
-        "Hello! I am your AI Teaching Assistant, grounded in the syllabus of Deep Learning & Transformers and verified academic papers.\n\nHow can I help clarify the mathematical derivation or PyTorch implementation of Rotary Position Embedding (RoPE)?",
+        "Hello! I am your AI Teaching Assistant. Choose one of your courses and ask a question; I answer only from that course's materials and cite the slides or pages I used.",
       timestamp: "Just now",
-      citations: [
-        {
-          id: "cit-1",
-          sourceTitle: "Su et al. (2021) arXiv:2104.09864",
-          pageNumber: 4,
-          snippet: "RoPE encodes relative position via complex tensor orthogonal rotation matrix.",
-        },
-        {
-          id: "cit-2",
-          sourceTitle: "Lecture 3.4 Video",
-          timestampSeconds: 862,
-          snippet: "Timestamp 14:22: Proof that <R_m q, R_n k> = g(q, k, m - n).",
-        },
-      ],
     },
   ]);
   const [input, setInput] = React.useState("");
   const [isTyping, setIsTyping] = React.useState(false);
+  const [courses, setCourses] = React.useState<UserEnrolledCourse["course"][] | null>(null);
+  const [courseId, setCourseId] = React.useState("");
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  const quickPrompts = [
-    "📐 Explain 2D rotation matrix R(θ, m)",
-    "⚖️ Why does RoPE preserve (m - n) distance?",
-    "⚡ How does LLaMA 3 optimize RoPE?",
-  ];
+  React.useEffect(() => {
+    if (!isOpen || courses !== null) return;
+    getMyEnrollments()
+      .then((res) => {
+        const list = res.data
+          .filter((e) => e.status === "active" || e.status === "completed")
+          .map((e) => e.course);
+        setCourses(list);
+        if (list.length) setCourseId(list[0].id);
+      })
+      .catch(() => setCourses([]));
+  }, [isOpen, courses]);
 
-  const handleSendPrompt = (promptText: string) => {
-    if (!promptText.trim()) return;
+  const updateMessage = (id: string, update: (msg: ChatMessage) => ChatMessage) =>
+    setMessages((prev) => prev.map((msg) => (msg.id === id ? update(msg) : msg)));
 
-    const userMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
-      sender: "user",
-      content: promptText,
-      timestamp: "Just now",
-    };
+  const handleSendPrompt = async (promptText: string) => {
+    if (!promptText.trim() || !courseId || isTyping) return;
 
-    setMessages((prev) => [...prev, userMsg]);
+    const now = Date.now();
+    const replyId = `msg-${now + 1}`;
+    setMessages((prev) => [
+      ...prev,
+      { id: `msg-${now}`, sender: "user", content: promptText, timestamp: "Just now" },
+      { id: replyId, sender: "ai", content: "", citations: [], timestamp: "Just now" },
+    ]);
     setInput("");
     setIsTyping(true);
 
-    // Simulate grounded RAG assistant synthesis
-    setTimeout(() => {
-      let aiResponseContent = "";
-      if (promptText.includes("(m - n)")) {
-        aiResponseContent =
-          "According to Section 3.2 of the RoFormer paper, multiplying vectors $q$ and $k$ rotated by $R_m$ and $R_n$ results in an inner product that factors directly as $\\text{Re}[\\langle q, k \\rangle e^{i(m-n)\\theta}]$. Hence, attention weights depend strictly on the relative offset $(m - n)$ rather than absolute positions.";
-      } else if (promptText.includes("LLaMA")) {
-        aiResponseContent =
-          "LLaMA 3 utilizes an expanded RoPE base frequency $(\\theta = 500,000)$ combined with YaRN interpolation to scale the effective context window to 128k tokens without fine-tuning overhead.";
-      } else {
-        aiResponseContent =
-          "RoPE pairs adjacent dimensions in the embedding vector and applies a 2D rotation matrix: $$R_{\\theta, m} = \\begin{pmatrix} \\cos(m\\theta) & -\\sin(m\\theta) \\\\ \\sin(m\\theta) & \\cos(m\\theta) \\end{pmatrix}$$ This preserves vector norm while encoding sequence position directly into the geometry.";
-      }
-
-      const aiReply: ChatMessage = {
-        id: `msg-${Date.now() + 1}`,
-        sender: "ai",
-        content: aiResponseContent,
-        timestamp: "Just now",
-        citations: [
-          {
-            id: `cit-${Date.now()}`,
-            sourceTitle: "Theorem 4.2 Formula Proof",
-            pageNumber: 5,
-            snippet: "Relative positional decay property verification.",
-          },
-        ],
-      };
-
-      setMessages((prev) => [...prev, aiReply]);
+    try {
+      await askAi(courseId, promptText, {
+        onToken: (text) => updateMessage(replyId, (msg) => ({ ...msg, content: msg.content + text })),
+        onCitation: (cit) =>
+          updateMessage(replyId, (msg) => ({
+            ...msg,
+            citations: [
+              ...(msg.citations ?? []),
+              {
+                id: `${replyId}-cit-${cit.index}`,
+                sourceTitle: `[${cit.index}] ${cit.label}`,
+                lessonId: cit.lesson_id ?? undefined,
+                timestampSeconds: cit.ts_start ?? undefined,
+                snippet: cit.label,
+              },
+            ],
+          })),
+        onDone: (done) => {
+          if (done.suggest_forum) {
+            updateMessage(replyId, (msg) => ({
+              ...msg,
+              content: `${msg.content}\n\nYou can also ask this question in the course discussion forum.`,
+            }));
+          }
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      updateMessage(replyId, (msg) => ({
+        ...msg,
+        content: `${msg.content}${msg.content ? "\n\n" : ""}The assistant could not answer: ${message}`,
+      }));
+    } finally {
       setIsTyping(false);
-    }, 900);
+    }
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
@@ -161,7 +162,7 @@ export function ChatDrawer({
 
         {/* Message Stream */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-white">
-          {messages.map((msg) => {
+          {messages.filter((msg) => msg.content || msg.citations?.length).map((msg) => {
             const isAi = msg.sender === "ai";
             return (
               <div
@@ -217,7 +218,7 @@ export function ChatDrawer({
           })}
 
           {/* Typing Indicator */}
-          {isTyping && (
+          {isTyping && !messages[messages.length - 1]?.content && (
             <div className="flex items-center gap-2 text-xs text-[#006a61] font-medium p-2 bg-[#eff4ff] rounded-lg w-fit">
               <span className="h-2 w-2 rounded-full bg-[#006a61] animate-ping" />
               <span>Synthesizing grounded answer from course materials...</span>
@@ -227,24 +228,28 @@ export function ChatDrawer({
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Quick Suggestion Chips */}
+        {/* Course Selector */}
         <div className="border-t border-[#e2e8f0] bg-[#f8f9ff] px-4 py-2.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#737686] uppercase tracking-wider">
-            <Lightbulb className="h-3 w-3 text-[#2563eb]" />
-            <span>Suggested Questions:</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {quickPrompts.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => handleSendPrompt(prompt)}
-                className="rounded-md border border-[#dce9ff] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0b1c30] hover:border-[#2563eb] hover:text-[#2563eb] transition-all shadow-2xs"
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
+          <label htmlFor="ai-course" className="text-[10px] font-bold text-[#737686] uppercase tracking-wider block">
+            Course
+          </label>
+          {courses && courses.length === 0 ? (
+            <p className="text-[11px] text-[#737686]">Enroll in a course to ask the assistant.</p>
+          ) : (
+            <select
+              id="ai-course"
+              value={courseId}
+              onChange={(e) => setCourseId(e.target.value)}
+              disabled={!courses}
+              className="w-full h-8 rounded-md border border-[#dce9ff] bg-white px-2 text-[11px] text-[#0b1c30]"
+            >
+              {(courses ?? []).map((course) => (
+                <option key={course.id} value={course.id}>
+                  {course.code} · {course.title}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* Chat Input Bar */}
@@ -255,13 +260,13 @@ export function ChatDrawer({
           <Input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask AI Tutor about this lesson..."
+            placeholder="Ask about this course's materials..."
             className="flex-1 text-xs h-10 rounded-lg bg-[#f8f9ff] border-[#e2e8f0] focus:bg-white"
           />
           <Button
             type="submit"
             size="sm"
-            disabled={!input.trim()}
+            disabled={!input.trim() || !courseId || isTyping}
             className="h-10 px-4 bg-[#006a61] hover:bg-[#004f47] text-white font-bold rounded-lg shrink-0 gap-1.5 shadow-xs"
           >
             <span>Ask</span>
