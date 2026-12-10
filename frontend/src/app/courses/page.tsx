@@ -1,7 +1,15 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { CourseCard, type CourseCardData } from "@/components/course/course-card";
+import { getCourses } from "@/lib/api/courses";
+import { extractAuthUser, getCurrentUser } from "@/lib/api/auth";
+import { getMyEnrollments } from "@/lib/api/enrollments";
+import {
+  isStudentSessionRole,
+  normalizeCourseCardFromApi,
+} from "@/lib/learner-adapters";
 import { Search, SlidersHorizontal, BookOpen } from "lucide-react";
 
 const CATALOG_COURSES: (CourseCardData & { level: "Beginner" | "Intermediate" | "Advanced" })[] = [
@@ -79,7 +87,7 @@ const CATALOG_COURSES: (CourseCardData & { level: "Beginner" | "Intermediate" | 
   },
 ];
 
-const CATEGORIES = [
+const DEFAULT_CATEGORIES = [
   "All",
   "AI & Machine Learning",
   "Systems & Architecture",
@@ -88,26 +96,91 @@ const CATEGORIES = [
 
 const LEVELS = ["All Levels", "Beginner", "Intermediate", "Advanced"];
 
-export default function CoursesPage() {
+function CoursesCatalogContent() {
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams.get("search") || "";
+
+  const [courses, setCourses] = React.useState<
+    (CourseCardData & { level?: string })[]
+  >(CATALOG_COURSES);
+  const [dataMode, setDataMode] = React.useState<"live" | "demo">("demo");
   const [selectedCategory, setSelectedCategory] = React.useState("All");
   const [selectedLevel, setSelectedLevel] = React.useState("All Levels");
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const [searchQuery, setSearchQuery] = React.useState(initialSearch);
+
+  React.useEffect(() => {
+    const paramSearch = searchParams.get("search") || "";
+    if (paramSearch) {
+      setSearchQuery(paramSearch);
+    }
+  }, [searchParams]);
+
+  React.useEffect(() => {
+    let active = true;
+
+    async function loadCatalog() {
+      try {
+        const [coursesRes, userRes] = await Promise.all([
+          getCourses({ limit: 50, isPublished: true }),
+          getCurrentUser().catch(() => null),
+        ]);
+        if (!active) return;
+
+        const currentUser = userRes ? extractAuthUser(userRes) : null;
+        let enrolledIds = new Set<string>();
+        if (currentUser && isStudentSessionRole(currentUser.role)) {
+          try {
+            const enrollmentsRes = await getMyEnrollments();
+            if (!active) return;
+            enrolledIds = new Set(
+              (enrollmentsRes.data || []).map((e) => e.course.id),
+            );
+          } catch {
+            // Keep catalog loading cleanly without enrollment markers
+          }
+        }
+
+        if (Array.isArray(coursesRes.data) && coursesRes.data.length > 0) {
+          setCourses(
+            coursesRes.data.map((course) =>
+              normalizeCourseCardFromApi(course, enrolledIds),
+            ),
+          );
+          setDataMode("live");
+        }
+      } catch {
+        // Fallback to static CATALOG_COURSES when backend is unreachable
+      }
+    }
+
+    loadCatalog();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const categories = React.useMemo(() => {
+    const unique = Array.from(new Set(courses.map((c) => c.category))).filter(Boolean);
+    return unique.length > 0 ? ["All", ...unique] : DEFAULT_CATEGORIES;
+  }, [courses]);
 
   const filteredCourses = React.useMemo(() => {
-    return CATALOG_COURSES.filter((course) => {
+    return courses.filter((course) => {
       const matchCategory =
         selectedCategory === "All" || course.category === selectedCategory;
       const matchLevel =
         selectedLevel === "All Levels" || course.level === selectedLevel;
+      const query = searchQuery.toLowerCase().trim();
       const matchQuery =
-        !searchQuery.trim() ||
-        course.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        course.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        course.instructor.toLowerCase().includes(searchQuery.toLowerCase());
+        !query ||
+        course.title.toLowerCase().includes(query) ||
+        course.description.toLowerCase().includes(query) ||
+        course.instructor.toLowerCase().includes(query) ||
+        (course.code || "").toLowerCase().includes(query);
 
       return matchCategory && matchLevel && matchQuery;
     });
-  }, [selectedCategory, selectedLevel, searchQuery]);
+  }, [courses, selectedCategory, selectedLevel, searchQuery]);
 
   return (
     <div
@@ -120,13 +193,18 @@ export default function CoursesPage() {
           <div className="flex items-center gap-2 text-xs font-bold text-[#2563eb] uppercase tracking-wider">
             <BookOpen className="h-4 w-4" />
             <span>Academic &amp; Systems Catalog</span>
+            {dataMode === "demo" && (
+              <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800 normal-case">
+                Demo Mode
+              </span>
+            )}
           </div>
           <h1 className="courses-catalog__title_01 font-display text-3xl sm:text-4xl font-extrabold text-[#0b1c30] tracking-tight">
             Verified Engineering Curricula
           </h1>
           <p className="courses-catalog__desc_01 text-sm text-[#434655] max-w-2xl leading-relaxed">
-            Explore rigorous courses across transformers, distributed consensus, eBPF
-            networking, and high-performance systems computing.
+            Explore rigorous courses across software engineering, cloud security, RAG pipelines,
+            and high-performance systems computing.
           </p>
         </div>
 
@@ -139,7 +217,7 @@ export default function CoursesPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by keyword, topic, instructor..."
+              placeholder="Filter by keyword, course code, instructor..."
               className="w-full h-10.5 rounded-lg border border-[#e2e8f0] bg-[#f8f9ff] pl-10 pr-4 text-xs text-[#0b1c30] placeholder:text-[#737686] focus:border-[#2563eb] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 transition-all"
             />
           </div>
@@ -168,7 +246,7 @@ export default function CoursesPage() {
 
         {/* 3. Category Pills */}
         <div className="courses-catalog__categories_01 flex flex-wrap gap-2">
-          {CATEGORIES.map((category) => {
+          {categories.map((category) => {
             const isActive = selectedCategory === category;
             return (
               <button
@@ -220,5 +298,19 @@ export default function CoursesPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function CoursesPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="min-h-[calc(100vh-8rem)] bg-[#f8f9ff] p-12 text-center text-xs text-[#737686]">
+          Loading course catalog...
+        </div>
+      }
+    >
+      <CoursesCatalogContent />
+    </React.Suspense>
   );
 }

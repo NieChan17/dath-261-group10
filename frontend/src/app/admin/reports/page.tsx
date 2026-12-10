@@ -14,11 +14,19 @@ import {
   matches,
   Pagination,
 } from "@/components/admin/admin-ui";
+import { ApiReportReviewDialog } from "@/components/admin/api-report-dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { paginate } from "@/lib/admin-demo";
+import { getAllReports } from "@/lib/api/reports";
+import { mapApiReportStatusToUi } from "@/lib/m5-adapters";
 import type { ContentReport, ReportStatus } from "@/types/admin";
+import type {
+  AbuseReportItem,
+  AbuseReportStatus,
+  AbuseTargetType,
+} from "@/types/report";
 
 function ReportDetails({
   report,
@@ -142,13 +150,49 @@ function ReportDetails({
     </DemoDialog>
   );
 }
+
 export default function AdminReportsPage() {
-  const { state } = useAdminDemo();
+  const { state, announce } = useAdminDemo();
+  const [dataSource, setDataSource] = React.useState<"api" | "demo">("demo");
   const [search, setSearch] = React.useState("");
   const [status, setStatus] = React.useState("");
+  const [targetType, setTargetType] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
-  const filtered = state.reports.filter(
+
+  const [apiReports, setApiReports] = React.useState<AbuseReportItem[]>([]);
+  const [apiTotal, setApiTotal] = React.useState(0);
+  const [apiTotalPages, setApiTotalPages] = React.useState(1);
+  const [isLoadingApi, setIsLoadingApi] = React.useState(false);
+
+  const fetchApiReports = React.useCallback(async () => {
+    setIsLoadingApi(true);
+    try {
+      const normalizedStatus = status
+        ? (status.toLowerCase() as AbuseReportStatus)
+        : undefined;
+      const res = await getAllReports({
+        page,
+        limit: 10,
+        ...(normalizedStatus ? { status: normalizedStatus } : {}),
+        ...(targetType ? { targetType: targetType as AbuseTargetType } : {}),
+      });
+      setDataSource("api");
+      setApiReports(Array.isArray(res.data) ? res.data : []);
+      setApiTotal(res.meta?.total ?? (res.data?.length || 0));
+      setApiTotalPages(res.meta?.totalPages ?? 1);
+    } catch {
+      setDataSource("demo");
+    } finally {
+      setIsLoadingApi(false);
+    }
+  }, [page, status, targetType]);
+
+  React.useEffect(() => {
+    fetchApiReports();
+  }, [fetchApiReports]);
+
+  const filteredDemo = state.reports.filter(
     (report) =>
       (!status || report.status === status) &&
       matches(
@@ -161,30 +205,78 @@ export default function AdminReportsPage() {
         report.review?.note || "",
       ),
   );
-  const result = paginate(filtered, page);
+  const demoResult = paginate(filteredDemo, page);
+
+  const filteredApi = React.useMemo(() => {
+    return apiReports.filter((r) =>
+      matches(
+        search,
+        r.id,
+        r.targetType,
+        r.targetPreview?.title || "",
+        r.targetPreview?.snippet || "",
+        r.reason,
+        r.resolutionNote || "",
+      ),
+    );
+  }, [apiReports, search]);
+
   React.useEffect(() => {
-    if (page !== result.page) setPage(result.page);
-  }, [page, result.page]);
-  const selected = state.reports.find((report) => report.id === selectedId);
+    if (dataSource === "demo" && page !== demoResult.page) {
+      setPage(demoResult.page);
+    }
+  }, [dataSource, page, demoResult.page]);
+
+  const selectedDemo =
+    dataSource === "demo"
+      ? state.reports.find((report) => report.id === selectedId)
+      : undefined;
+  const selectedApi =
+    dataSource === "api"
+      ? apiReports.find((report) => report.id === selectedId)
+      : undefined;
+
   const clear = () => {
     setSearch("");
     setStatus("");
+    setTargetType("");
     setPage(1);
   };
+
   return (
     <div
       data-component="AdminReportsPage"
       className="admin-reports__container_01 space-y-6"
     >
-      <AdminHeading
-        title="Content Reports"
-        description="Review reported discussion threads and comments."
-      />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <AdminHeading
+          title="Content Reports"
+          description="Review reported discussion threads, comments, and moderation actions."
+        />
+        <div className="flex items-center gap-2">
+          <Badge variant={dataSource === "api" ? "secondary" : "outline"}>
+            {dataSource === "api" ? "Live Moderation API" : "Demo Fixture Mode"}
+          </Badge>
+          {dataSource === "demo" && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isLoadingApi}
+              onClick={fetchApiReports}
+            >
+              {isLoadingApi ? "Connecting..." : "Sync Live"}
+            </Button>
+          )}
+        </div>
+      </div>
+
       <p className="text-sm text-muted-foreground">
-        Review outcomes: Pending, Resolved or Dismissed. Reviews
-        update reports only; content stays unchanged.
+        {dataSource === "api"
+          ? "Connected to backend moderation endpoints (/api/v1/reports). Decisions apply immediately and notify reporters."
+          : "Review outcomes: Pending, Resolved or Dismissed. Reviews update local demo reports when backend is offline."}
       </p>
-      <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
+
+      <div className="grid gap-4 sm:grid-cols-[1fr_200px_180px]">
         <div className="space-y-2">
           <label htmlFor="report-search" className="text-sm font-medium">
             Search Reports
@@ -213,64 +305,157 @@ export default function AdminReportsPage() {
             }}
           >
             <option value="">All statuses</option>
-            {(["Pending", "Resolved", "Dismissed"] as ReportStatus[]).map(
-              (value) => (
-                <option key={value}>{value}</option>
-              ),
-            )}
+            {(dataSource === "api"
+              ? ["Pending", "Investigating", "Resolved", "Dismissed"]
+              : (["Pending", "Resolved", "Dismissed"] as ReportStatus[])
+            ).map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="report-type-filter" className="text-sm font-medium">
+            Target Type
+          </label>
+          <select
+            id="report-type-filter"
+            className={controlClass}
+            value={targetType}
+            disabled={dataSource === "demo"}
+            onChange={(e) => {
+              setTargetType(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All targets</option>
+            <option value="thread">Thread</option>
+            <option value="comment">Comment</option>
+            <option value="user">User</option>
           </select>
         </div>
       </div>
-      <AdminTable
-        caption="Content reports"
-        columns={[
-          "Report / Content",
-          "Reason",
-          "Reported",
-          "Status",
-          "Actions",
-        ]}
-      >
-        {result.rows.map((report) => (
-          <tr key={report.id}>
-            <td className="max-w-xs">
-              <p className="font-mono text-xs text-muted-foreground">
-                {report.id} · {report.target.type}
-              </p>
-              <p className="mt-1 font-semibold">{report.target.title}</p>
-            </td>
-            <td className="max-w-xs break-words">{report.reason}</td>
-            <td className="whitespace-nowrap text-xs text-muted-foreground">
-              {displayDate(report.reportedAt)}
-            </td>
-            <td>
-              <Badge
-                variant={report.status === "Pending" ? "outline" : "secondary"}
-              >
-                {report.status}
-              </Badge>
-            </td>
-            <td>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label={`Review ${report.id}`}
-                onClick={() => setSelectedId(report.id)}
-              >
-                View / Review
-              </Button>
-            </td>
-          </tr>
-        ))}
-        {!filtered.length && <EmptyRows columns={5} onClear={clear} />}
-      </AdminTable>
-      <Pagination {...result} onPage={setPage} />
-      {selected && (
-        <ReportDetails
-          key={selected.id}
-          report={selected}
-          onClose={() => setSelectedId(null)}
-        />
+
+      {dataSource === "api" ? (
+        <>
+          <AdminTable
+            caption="Content reports (Live API)"
+            columns={[
+              "Report / Content",
+              "Reason",
+              "Reported",
+              "Status",
+              "Actions",
+            ]}
+          >
+            {filteredApi.map((report) => (
+              <tr key={report.id}>
+                <td className="max-w-xs">
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {report.id.slice(0, 8)} · {report.targetType}
+                  </p>
+                  <p className="mt-1 font-semibold truncate">
+                    {report.targetPreview?.title ||
+                      report.targetPreview?.snippet ||
+                      report.targetId}
+                  </p>
+                </td>
+                <td className="max-w-xs break-words">{report.reason}</td>
+                <td className="whitespace-nowrap text-xs text-muted-foreground">
+                  {displayDate(report.createdAt)}
+                </td>
+                <td>
+                  <Badge
+                    variant={report.status === "pending" ? "outline" : "secondary"}
+                  >
+                    {mapApiReportStatusToUi(report.status)}
+                  </Badge>
+                </td>
+                <td>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Review ${report.id}`}
+                    onClick={() => setSelectedId(report.id)}
+                  >
+                    View / Review
+                  </Button>
+                </td>
+              </tr>
+            ))}
+            {!filteredApi.length && <EmptyRows columns={5} onClear={clear} />}
+          </AdminTable>
+          <Pagination
+            page={page}
+            totalPages={apiTotalPages}
+            total={apiTotal}
+            onPage={setPage}
+          />
+          {selectedApi && (
+            <ApiReportReviewDialog
+              key={selectedApi.id}
+              report={selectedApi}
+              onClose={() => setSelectedId(null)}
+              onResolved={(_, msg) => {
+                announce(msg);
+                fetchApiReports();
+              }}
+            />
+          )}
+        </>
+      ) : (
+        <>
+          <AdminTable
+            caption="Content reports"
+            columns={[
+              "Report / Content",
+              "Reason",
+              "Reported",
+              "Status",
+              "Actions",
+            ]}
+          >
+            {demoResult.rows.map((report) => (
+              <tr key={report.id}>
+                <td className="max-w-xs">
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {report.id} · {report.target.type}
+                  </p>
+                  <p className="mt-1 font-semibold">{report.target.title}</p>
+                </td>
+                <td className="max-w-xs break-words">{report.reason}</td>
+                <td className="whitespace-nowrap text-xs text-muted-foreground">
+                  {displayDate(report.reportedAt)}
+                </td>
+                <td>
+                  <Badge
+                    variant={report.status === "Pending" ? "outline" : "secondary"}
+                  >
+                    {report.status}
+                  </Badge>
+                </td>
+                <td>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Review ${report.id}`}
+                    onClick={() => setSelectedId(report.id)}
+                  >
+                    View / Review
+                  </Button>
+                </td>
+              </tr>
+            ))}
+            {!filteredDemo.length && <EmptyRows columns={5} onClear={clear} />}
+          </AdminTable>
+          <Pagination {...demoResult} onPage={setPage} />
+          {selectedDemo && (
+            <ReportDetails
+              key={selectedDemo.id}
+              report={selectedDemo}
+              onClose={() => setSelectedId(null)}
+            />
+          )}
+        </>
       )}
     </div>
   );

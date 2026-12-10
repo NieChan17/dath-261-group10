@@ -14,7 +14,25 @@ import {
   Layout,
 } from "lucide-react";
 
-export function GroundedPlayer() {
+export interface GroundedPlayerProps {
+  courseTitle?: string;
+  sectionTitle?: string;
+  lessonTitle?: string;
+  durationMinutes?: number;
+  transcript?: string | null;
+  isCompleted?: boolean;
+  onToggleComplete?: () => void;
+}
+
+export function GroundedPlayer({
+  courseTitle = "Advanced Transformer Foundations",
+  sectionTitle = "Module 3: Positional Geometry",
+  lessonTitle = "Lesson 3.4: Rotary Positional Embeddings (RoPE)",
+  durationMinutes = 45,
+  transcript,
+  isCompleted = false,
+  onToggleComplete,
+}: GroundedPlayerProps = {}) {
   const [activeTab, setActiveTab] = React.useState("transcripts");
 
   return (
@@ -23,13 +41,13 @@ export function GroundedPlayer() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="text-[11px] text-[#737686] flex items-center gap-1.5 font-medium">
-            <span>Advanced Transformer Foundations</span>
+            <span>{courseTitle}</span>
             <span>&gt;</span>
-            <span>Module 3: Positional Geometry</span>
+            <span>{sectionTitle}</span>
             <span>&gt;</span>
           </div>
           <h1 className="font-display text-xl sm:text-2xl font-bold text-[#0b1c30]">
-            Lesson 3.4: Rotary Positional Embeddings (RoPE)
+            {lessonTitle}
           </h1>
         </div>
 
@@ -141,30 +159,24 @@ export function GroundedPlayer() {
               <span className="rounded bg-[#eff4ff] px-2 py-0.5 font-mono font-bold text-[#2563eb] border border-[#dce9ff]">
                 UNIT 3.4
               </span>
-              <span className="text-[#737686]">Estimated: 45 Mins</span>
+              <span className="text-[#737686]">Estimated: {durationMinutes} Mins</span>
               <span className="inline-flex items-center gap-1 text-[#006a61] font-semibold">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#00a896]" />
                 Verified Algorithmic Corpus
               </span>
             </div>
             <h2 className="font-display text-xl font-bold text-[#0b1c30]">
-              Rotary Positional Embeddings: Theoretical Proofs &amp; Vector Dynamics
+              {lessonTitle}
             </h2>
           </div>
 
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-bold text-[#0b1c30] hover:bg-[#f8f9ff] transition-all shadow-2xs"
+              onClick={onToggleComplete}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563eb] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1d4ed8] transition-all cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5 text-[#737686]" />
-              <span>Notebook .ipynb</span>
-            </button>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563eb] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1d4ed8] transition-all"
-            >
-              <span>Mark Lesson Complete</span>
+              <span>{isCompleted ? "Lesson Completed" : "Mark Lesson Complete"}</span>
               <Check className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -220,12 +232,18 @@ export function GroundedPlayer() {
 
         {/* Proof Content Description */}
         <div className="text-xs text-[#434655] leading-relaxed space-y-3 pt-1">
-          <p>
-            Unlike traditional sinusoidal or learned absolute position embeddings which simply sum the positional vector with token embeddings <code className="rounded bg-[#eff4ff] px-1.5 py-0.5 font-mono text-[11px] text-[#2563eb]">x_m + p_m</code>, Rotary Positional Embedding (RoPE) leverages a multiplicative complex rotation to seamlessly encode relative distances between query and key vectors.
-          </p>
-          <p>
-            By designing the inner product satisfying <code className="rounded bg-[#eff4ff] px-1.5 py-0.5 font-mono text-[11px] text-[#2563eb]">(f_q(x_m, m), f_k(x_n, n)) = g(x_m, x_n, m - n)</code>, self-attention naturally decays over relative sequence distance without parameter inflation.
-          </p>
+          {transcript ? (
+            <p>{transcript}</p>
+          ) : (
+            <>
+              <p>
+                Unlike traditional sinusoidal or learned absolute position embeddings which simply sum the positional vector with token embeddings <code className="rounded bg-[#eff4ff] px-1.5 py-0.5 font-mono text-[11px] text-[#2563eb]">x_m + p_m</code>, Rotary Positional Embedding (RoPE) leverages a multiplicative complex rotation to seamlessly encode relative distances between query and key vectors.
+              </p>
+              <p>
+                By designing the inner product satisfying <code className="rounded bg-[#eff4ff] px-1.5 py-0.5 font-mono text-[11px] text-[#2563eb]">(f_q(x_m, m), f_k(x_n, n)) = g(x_m, x_n, m - n)</code>, self-attention naturally decays over relative sequence distance without parameter inflation.
+              </p>
+            </>
+          )}
         </div>
       </div>
     </div>
