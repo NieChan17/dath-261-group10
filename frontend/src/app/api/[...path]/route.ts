@@ -9,6 +9,17 @@ const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   "transfer-encoding",
   "keep-alive",
   "upgrade",
+  "accept-encoding",
+]);
+
+const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
+  "set-cookie",
+  "content-encoding",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "upgrade",
 ]);
 
 function resolveBackendBaseUrl(): URL | null {
@@ -74,6 +85,7 @@ async function proxyApiRequest(
       forwardHeaders.set(key, value);
     }
   });
+  forwardHeaders.set("accept-encoding", "identity");
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   const bodyBuffer = hasBody ? await request.arrayBuffer() : undefined;
@@ -95,12 +107,7 @@ async function proxyApiRequest(
 
   const responseHeaders = new Headers();
   upstream.headers.forEach((value, key) => {
-    const lower = key.toLowerCase();
-    if (
-      lower !== "set-cookie" &&
-      lower !== "transfer-encoding" &&
-      lower !== "connection"
-    ) {
+    if (!HOP_BY_HOP_RESPONSE_HEADERS.has(key.toLowerCase())) {
       responseHeaders.set(key, value);
     }
   });
