@@ -93,4 +93,3 @@ logs/
 docker-compose.override.yml
 *.exe
 cloudflared*
-DEPLOYMENT.md
