@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ApiError } from "@/lib/api";
 import {
   Zap,
   ExternalLink,
@@ -51,7 +52,9 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
   const [questions, setQuestions] = React.useState<QuizQuestionDto[]>([]);
   const [answersMap, setAnswersMap] = React.useState<Record<string, string>>({});
   const [remainingSeconds, setRemainingSeconds] = React.useState<number | null>(null);
+  const [quizDeadline, setQuizDeadline] = React.useState<number | null>(null);
   const [result, setResult] = React.useState<SubmitQuizResponse["data"] | null>(null);
+  const isExpired = remainingSeconds === 0 && !result;
   const [pastSubmissions, setPastSubmissions] = React.useState<
     MyQuizSubmissionsResponse["data"]
   >([]);
@@ -61,6 +64,7 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
     setQuestions([]);
     setAnswersMap({});
     setRemainingSeconds(null);
+    setQuizDeadline(null);
     setResult(null);
     setQuizError(null);
 
@@ -86,12 +90,16 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
   }, [quiz?.id]);
 
   React.useEffect(() => {
-    if (remainingSeconds === null || remainingSeconds <= 0 || result) return;
-    const timer = setInterval(() => {
-      setRemainingSeconds((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
-    }, 1000);
+    if (quizDeadline === null || result) return;
+    const updateClock = () => {
+      const seconds = Math.max(0, Math.ceil((quizDeadline - performance.now()) / 1000));
+      setRemainingSeconds(seconds);
+      if (seconds === 0) clearInterval(timer);
+    };
+    const timer = setInterval(updateClock, 250);
+    updateClock();
     return () => clearInterval(timer);
-  }, [remainingSeconds, result]);
+  }, [quizDeadline, result]);
 
   const handleStartLiveQuiz = async () => {
     if (!quiz?.id) return;
@@ -102,7 +110,9 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
       const res = await startQuiz(quiz.id);
       setSubmissionId(res.data.submissionId);
       setQuestions(res.data.questions || []);
-      setRemainingSeconds(res.data.remainingSeconds);
+      const remaining = res.data.remainingSeconds;
+      setRemainingSeconds(remaining);
+      setQuizDeadline(remaining === null ? null : performance.now() + remaining * 1000);
       setAnswersMap({});
     } catch (err: unknown) {
       setQuizError(
@@ -116,7 +126,7 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
   };
 
   const handleSubmitLiveQuiz = async () => {
-    if (!quiz?.id) return;
+    if (!quiz?.id || isExpired || isSubmitting) return;
     setIsSubmitting(true);
     setQuizError(null);
     try {
@@ -131,7 +141,12 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
       }
       onQuizCompleted?.();
     } catch (err: unknown) {
-      setQuizError(err instanceof Error ? err.message : "Failed to submit quiz answers.");
+      if (err instanceof ApiError && err.status === 410) {
+        setRemainingSeconds(0);
+        setQuizDeadline(null);
+      } else {
+        setQuizError(err instanceof Error ? err.message : "Failed to submit quiz answers.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -199,7 +214,7 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
                     <XCircle className="h-4 w-4 text-rose-600" />
                   )}
                   <span>
-                    {result.isPassed ? "Quiz Passed" : "Needs Review"} — {Math.round(result.score)}%
+                    {result.isPassed ? "Quiz Passed" : "Needs Review"} — {Math.round(result.finalScore)}%
                   </span>
                 </div>
                 <p className="text-[11px]">
@@ -214,6 +229,20 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>Retake Quiz</span>
+              </button>
+            </div>
+          ) : isExpired && !isSubmitting ? (
+            <div className="space-y-2">
+              <p role="status" className="text-xs font-semibold text-rose-700">
+                Time is up. This attempt can no longer be submitted.
+              </p>
+              <button
+                type="button"
+                onClick={handleStartLiveQuiz}
+                disabled={isStarting}
+                className="w-full rounded-lg border border-[#c3c6d7] bg-white py-2 text-xs font-bold text-[#0b1c30] disabled:opacity-60"
+              >
+                Try Again
               </button>
             </div>
           ) : questions.length > 0 ? (
@@ -274,7 +303,7 @@ export function QuickCheck({ quiz, onQuizCompleted }: QuickCheckProps = {}) {
               <button
                 type="button"
                 onClick={handleSubmitLiveQuiz}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isExpired}
                 className="quick-check__submit-btn_01 w-full rounded-lg bg-[#2563eb] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1d4ed8] disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
