@@ -12,16 +12,59 @@ export interface LecturePlayerProps {
   durationMinutes?: number;
   contentType?: string;
   materials?: BackendLessonMaterial[];
+  resumeSeconds?: number;
+  onPositionChange?: (seconds: number) => void;
 }
 
-function isPlayableVideoUrl(url?: string | null): boolean {
-  if (!url) return false;
-  const lower = url.toLowerCase();
+function LessonVideo({ src, resumeSeconds, onPositionChange }: {
+  src: string;
+  resumeSeconds: number;
+  onPositionChange?: (seconds: number) => void;
+}) {
+  const videoRef = React.useRef<HTMLVideoElement>(null);
+  const lastSaveAt = React.useRef(0);
+
+  const savePosition = React.useCallback((video: HTMLVideoElement) => {
+    if (video.readyState < HTMLMediaElement.HAVE_METADATA || video.seeking) return;
+    lastSaveAt.current = performance.now();
+    onPositionChange?.(Math.floor(video.currentTime));
+  }, [onPositionChange]);
+
+  React.useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !onPositionChange) return;
+
+    function saveOnHide() {
+      if (document.visibilityState === "hidden" && video) savePosition(video);
+    }
+
+    document.addEventListener("visibilitychange", saveOnHide);
+    return () => {
+      document.removeEventListener("visibilitychange", saveOnHide);
+      savePosition(video);
+    };
+  }, [onPositionChange, savePosition]);
+
   return (
-    lower.endsWith(".mp4") ||
-    lower.endsWith(".webm") ||
-    lower.endsWith(".ogg") ||
-    lower.includes("video")
+    <video
+      ref={videoRef}
+      src={src}
+      className="aspect-video w-full rounded-xl bg-black"
+      controls
+      playsInline
+      preload="metadata"
+      onLoadedMetadata={({ currentTarget: video }) => {
+        if (resumeSeconds > 0 && Number.isFinite(video.duration)) {
+          video.currentTime = Math.min(resumeSeconds, video.duration);
+        }
+      }}
+      onTimeUpdate={({ currentTarget: video }) => {
+        if (performance.now() - lastSaveAt.current >= 10_000) savePosition(video);
+      }}
+      onPause={({ currentTarget }) => savePosition(currentTarget)}
+      onSeeked={({ currentTarget }) => savePosition(currentTarget)}
+      onEnded={({ currentTarget }) => savePosition(currentTarget)}
+    />
   );
 }
 
@@ -32,15 +75,18 @@ export function LecturePlayer({
   durationMinutes,
   contentType,
   materials,
+  resumeSeconds = 0,
+  onPositionChange,
 }: LecturePlayerProps = {}) {
   const [isPlaying, setIsPlaying] = React.useState(true);
   const hasLiveLesson = Boolean(lessonTitle);
 
   if (hasLiveLesson) {
-    const primaryMaterial = materials && materials.length > 0 ? materials[0] : null;
-    const isVideoMaterial =
-      primaryMaterial?.type === "video" ||
-      (primaryMaterial && isPlayableVideoUrl(primaryMaterial.file_url));
+    const videoMaterial = materials?.find(({ type, fileUrl }) =>
+      /^(https?:\/\/|\/(?!\/))/i.test(fileUrl) &&
+      (type === "video" || /\.(mp4|webm|ogg|ogv|m3u8)(?:[?#]|$)/i.test(fileUrl)),
+    );
+    const primaryMaterial = materials?.[0];
 
     return (
       <div
@@ -81,25 +127,24 @@ export function LecturePlayer({
             {lessonTitle}
           </h2>
 
-          {isVideoMaterial && primaryMaterial?.file_url ? (
-            <div className="rounded-xl overflow-hidden border border-slate-700 bg-black/50 p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs text-slate-200 min-w-0">
-                <Video className="h-4 w-4 text-teal-400 shrink-0" />
-                <span className="truncate font-mono text-[11px]">
-                  {primaryMaterial.file_url}
-                </span>
-              </div>
-              {primaryMaterial.file_url.startsWith("http") && (
-                <a
-                  href={primaryMaterial.file_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1d4ed8] shrink-0"
-                >
-                  <span>Open Stream</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
+          {videoMaterial ? (
+            <div className="space-y-2">
+              <LessonVideo
+                key={videoMaterial.fileUrl}
+                src={videoMaterial.fileUrl}
+                resumeSeconds={resumeSeconds}
+                onPositionChange={onPositionChange}
+              />
+              <a
+                href={videoMaterial.fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1d4ed8] shrink-0"
+              >
+                <Video className="h-3.5 w-3.5" />
+                <span>Open in New Tab</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
             </div>
           ) : primaryMaterial ? (
             <div className="rounded-xl border border-slate-700 bg-[#0b1c30]/85 p-4 text-left space-y-2">
@@ -108,9 +153,9 @@ export function LecturePlayer({
                   <FileText className="h-4 w-4" />
                   <span>Lesson Material ({primaryMaterial.type})</span>
                 </span>
-                {primaryMaterial.file_url.startsWith("http") && (
+                {primaryMaterial.fileUrl.startsWith("http") && (
                   <a
-                    href={primaryMaterial.file_url}
+                    href={primaryMaterial.fileUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] text-blue-300 hover:underline"
@@ -131,28 +176,6 @@ export function LecturePlayer({
               Review the lesson syllabus, interactive QuickCheck assessments, and peer discussions below.
             </p>
           )}
-        </div>
-
-        <div className="lecture-player__controls_01 relative z-10 flex items-center justify-between text-xs text-slate-300 pt-2 border-t border-slate-800/70">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setIsPlaying(!isPlaying)}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-[#2563eb] text-white hover:bg-blue-600 transition-all active:scale-95 cursor-pointer"
-            >
-              {isPlaying ? (
-                <Pause className="h-3.5 w-3.5 fill-white" />
-              ) : (
-                <Play className="h-3.5 w-3.5 fill-white ml-0.5" />
-              )}
-            </button>
-            <span className="font-mono text-[11px]">
-              {durationMinutes ? `00:00 / ${durationMinutes}:00` : "Interactive Unit"}
-            </span>
-          </div>
-          <span className="text-[11px] font-mono text-teal-400">
-            {materials?.length ? `${materials.length} material(s)` : "Synced with Syllabus"}
-          </span>
         </div>
       </div>
     );

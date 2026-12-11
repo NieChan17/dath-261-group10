@@ -103,6 +103,10 @@ export function LearningWorkspace({
   const [progressPercent, setProgressPercent] = React.useState<number | undefined>(undefined);
   const [lessonDetail, setLessonDetail] = React.useState<BackendLessonDetail | null>(null);
   const [notesDraft, setNotesDraft] = React.useState<string>("");
+  const playbackPositions = React.useRef(new Map<string, {
+    saved: number;
+    pending?: { seconds: number; request: Promise<void> };
+  }>());
 
   React.useEffect(() => {
     let active = true;
@@ -155,7 +159,6 @@ export function LearningWorkspace({
         const courseRes = await getCourseById(targetCourseId);
         if (!active) return;
         const detail = courseRes.data;
-        setCourseDetail(detail);
 
         const sections = detail.sections || [];
         let resolvedEnrollmentId: string | null = null;
@@ -174,17 +177,27 @@ export function LearningWorkspace({
               .filter((l) => l.progress?.isCompleted)
               .map((l) => l.id);
             resumeId = progData.resumeLesson?.lessonId || null;
+            if (resolvedEnrollmentId) {
+              for (const lesson of progData.lessons || []) {
+                const key = `${resolvedEnrollmentId}:${lesson.id}`;
+                if (!playbackPositions.current.has(key)) {
+                  playbackPositions.current.set(key, { saved: lesson.progress.lastPositionSeconds });
+                }
+              }
+            }
           } catch {
             // User may not be enrolled yet
           }
         }
 
+        if (!active) return;
+        setCourseDetail(detail);
         setEnrollmentId(resolvedEnrollmentId);
         setCompletedLessons(completedIds);
         setProgressPercent(pct);
 
         const preferredLessonId =
-          initialLessonId && isUuid(initialLessonId)
+          initialLessonId && findLessonInSections(sections, initialLessonId)
             ? initialLessonId
             : resumeId || findLessonInSections(sections)?.lesson.id || "";
         if (preferredLessonId) {
@@ -234,6 +247,37 @@ export function LearningWorkspace({
     : null;
   const activeSection = activeContext?.section || null;
   const activeLesson = activeContext?.lesson || null;
+  const playbackLessonId = activeLesson?.id;
+  const playbackKey = enrollmentId && playbackLessonId
+    ? `${enrollmentId}:${playbackLessonId}`
+    : null;
+  const playback = playbackKey ? playbackPositions.current.get(playbackKey) : undefined;
+
+  const saveVideoPosition = React.useCallback((seconds: number) => {
+    if (!playbackKey || !enrollmentId || !playbackLessonId) return;
+
+    let progress = playbackPositions.current.get(playbackKey);
+    if (!progress) {
+      progress = { saved: 0 };
+      playbackPositions.current.set(playbackKey, progress);
+    }
+    const position = progress;
+    if (seconds === (position.pending?.seconds ?? position.saved)) return;
+
+    // Keep writes for each lesson in playback order, including backward seeks.
+    const save = async () => {
+      await updateLessonProgress(enrollmentId, playbackLessonId, { lastPositionSeconds: seconds });
+      position.saved = seconds;
+    };
+    const request = (position.pending ? position.pending.request.then(save) : save())
+      .catch(() => {
+        // The next playback event can retry a position that could not be saved.
+      })
+      .finally(() => {
+        if (position.pending?.request === request) position.pending = undefined;
+      });
+    position.pending = { seconds, request };
+  }, [enrollmentId, playbackKey, playbackLessonId]);
 
   const isLessonCompleted = completedLessons.includes(activeLessonId);
 
@@ -257,7 +301,6 @@ export function LearningWorkspace({
       try {
         await updateLessonProgress(enrollmentId, targetLessonKey, {
           isCompleted: !currentlyDone,
-          lastPositionSeconds: 0,
         });
       } catch {
         // Keep optimistic UI if network drops
@@ -279,8 +322,9 @@ export function LearningWorkspace({
   const forumLessonId = isUuid(activeLessonId)
     ? activeLessonId
     : SEEDED_DEFAULT_LESSON_ID;
-  const activeQuiz = lessonDetail?.quiz ?? activeLesson?.quiz ?? null;
-  const activeMaterials = lessonDetail?.materials || [];
+  const currentLessonDetail = lessonDetail?.id === activeLesson?.id ? lessonDetail : null;
+  const activeQuiz = currentLessonDetail?.quiz ?? activeLesson?.quiz ?? null;
+  const activeMaterials = currentLessonDetail?.materials || [];
 
   if (isLoading) {
     return (
@@ -398,12 +442,15 @@ export function LearningWorkspace({
 
               {/* Video / Material Player */}
               <LecturePlayer
+                key={playbackKey ?? playbackLessonId}
                 lessonTitle={activeLesson?.title}
                 sectionTitle={activeSection?.title}
                 instructorName={courseDetail?.instructor?.fullName}
                 durationMinutes={activeLesson?.durationMinutes}
                 contentType={activeLesson?.contentType}
                 materials={courseDetail ? activeMaterials : undefined}
+                resumeSeconds={playback?.pending?.seconds ?? playback?.saved}
+                onPositionChange={playbackKey ? saveVideoPosition : undefined}
               />
 
               {/* Bottom Tabs Header */}
@@ -504,7 +551,7 @@ export function LearningWorkspace({
                   onThreadsCountChange={setDiscussionCount}
                 />
               ) : activeTab === "quiz" ? (
-                <QuickCheck quiz={activeQuiz} />
+                <QuickCheck key={activeQuiz?.id} quiz={activeQuiz} />
               ) : activeTab === "notes" ? (
                 <div className="my-learning__notes-card_01 rounded-[15px] border border-[#e2e8f0] bg-white p-6 shadow-xs space-y-3">
                   <div className="flex items-center justify-between">
@@ -547,9 +594,9 @@ export function LearningWorkspace({
                               <span className="font-bold uppercase text-[10px] text-[#2563eb] bg-[#eff4ff] px-2 py-0.5 rounded">
                                 {mat.type}
                               </span>
-                              {mat.file_url.startsWith("http") && (
+                              {mat.fileUrl.startsWith("http") && (
                                 <a
-                                  href={mat.file_url}
+                                  href={mat.fileUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 font-semibold text-[#2563eb] hover:underline"
@@ -560,7 +607,7 @@ export function LearningWorkspace({
                               )}
                             </div>
                             <p className="font-mono text-[11px] text-[#0b1c30] break-all">
-                              {mat.file_url}
+                              {mat.fileUrl}
                             </p>
                             {mat.transcript && (
                               <p className="text-[11px] text-[#434655] line-clamp-3">
@@ -655,7 +702,7 @@ export function LearningWorkspace({
                   </div>
 
                   <div className="lg:col-span-1 rounded-[15px] border border-[#e2e8f0] bg-white p-5 shadow-xs">
-                    <QuickCheck quiz={activeQuiz} />
+                    <QuickCheck key={activeQuiz?.id} quiz={activeQuiz} />
                   </div>
                 </div>
               )}

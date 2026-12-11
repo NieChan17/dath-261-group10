@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  GoneException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -16,6 +17,22 @@ import { SubmitQuizDto } from './dto/submit-quiz.dto';
 @Injectable()
 export class QuizzesService {
   constructor(private readonly db: DatabaseService) {}
+
+  private getDeadline(startedAt: Date, timeLimitMinutes: number | null) {
+    return timeLimitMinutes === null
+      ? null
+      : startedAt.getTime() + timeLimitMinutes * 60_000;
+  }
+
+  private async expireAttempt(submissionId: string, timeLimitMinutes: number) {
+    await this.db.query(
+      `UPDATE submissions
+       SET status = 'submitted', score = 0, completed_at = NOW(),
+           submitted_at = NOW(), time_spent_seconds = $1
+       WHERE id = $2 AND status IN ('in_progress', 'draft')`,
+      [timeLimitMinutes * 60, submissionId],
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Helper Checks
@@ -426,7 +443,6 @@ export class QuizzesService {
     }
 
     const timeLimitMinutes = ctx.time_limit_minutes;
-    const timeLimitSeconds = timeLimitMinutes ? timeLimitMinutes * 60 : null;
 
     // Kiểm tra xem có phiên làm bài dở dang không
     const existing = await this.db.query(
@@ -443,23 +459,12 @@ export class QuizzesService {
 
     if (activeAttempt) {
       const startedAt = new Date(activeAttempt.started_at);
-      const elapsedSeconds = Math.floor((Date.now() - startedAt.getTime()) / 1000);
+      const deadline = this.getDeadline(startedAt, timeLimitMinutes);
+      const now = Date.now();
 
-      // Nếu đã hết giờ làm bài (kèm 60s buffer)
-      if (timeLimitSeconds && elapsedSeconds > timeLimitSeconds + 60) {
-        // Tự động đóng phiên làm bài quá hạn
-        await this.db.query(
-          "UPDATE submissions SET status = 'submitted', score = 0, completed_at = NOW(), time_spent_seconds = $1 WHERE id = $2",
-          [timeLimitSeconds, activeAttempt.id],
-        );
+      if (timeLimitMinutes !== null && deadline !== null && now >= deadline) {
+        await this.expireAttempt(activeAttempt.id, timeLimitMinutes);
       } else {
-        const remainingSeconds = timeLimitSeconds
-          ? Math.max(0, timeLimitSeconds - elapsedSeconds)
-          : null;
-        const expiresAt = timeLimitSeconds
-          ? new Date(startedAt.getTime() + timeLimitSeconds * 1000).toISOString()
-          : null;
-
         return {
           success: true,
           message: 'Tiếp tục bài kiểm tra đang làm dở',
@@ -471,8 +476,8 @@ export class QuizzesService {
             description: ctx.description,
             timeLimitMinutes,
             startedAt: startedAt.toISOString(),
-            expiresAt,
-            remainingSeconds,
+            expiresAt: deadline === null ? null : new Date(deadline).toISOString(),
+            remainingSeconds: deadline === null ? null : Math.ceil((deadline - now) / 1000),
             totalQuestions: questions.length,
             questions: questions.map((q) => ({
               id: q.id,
@@ -488,22 +493,18 @@ export class QuizzesService {
     }
 
     // Kiểm tra số lần làm bài tối đa
-    const completedAttempts = existing.filter(
-      (s) => s.status === 'graded' || s.status === 'submitted',
-    ).length;
+    const usedAttempts = existing.filter(
+      (s) => s.status === 'graded' || s.status === 'submitted' || s.status === 'returned',
+    ).length + Number(Boolean(activeAttempt));
 
-    if (ctx.max_attempts && completedAttempts >= ctx.max_attempts) {
+    if (ctx.max_attempts && usedAttempts >= ctx.max_attempts) {
       throw new BadRequestException(
         `Bạn đã hết số lần làm bài quy định (${ctx.max_attempts} lần)`,
       );
     }
 
     // Khởi tạo phiên làm bài mới
-    const nextAttemptNumber = completedAttempts + 1;
-    const now = new Date();
-    const expiresAt = timeLimitSeconds
-      ? new Date(now.getTime() + timeLimitSeconds * 1000).toISOString()
-      : null;
+    const nextAttemptNumber = usedAttempts + 1;
 
     const newSub = await this.db.queryOne(
       `INSERT INTO submissions (quiz_id, student_id, status, started_at, attempt_number, answers)
@@ -511,6 +512,8 @@ export class QuizzesService {
        RETURNING id, quiz_id, student_id, status, started_at, attempt_number`,
       [quizId, user.userId, nextAttemptNumber],
     );
+    const startedAt = new Date(newSub.started_at);
+    const deadline = this.getDeadline(startedAt, timeLimitMinutes);
 
     return {
       success: true,
@@ -522,9 +525,9 @@ export class QuizzesService {
         title: ctx.quiz_title,
         description: ctx.description,
         timeLimitMinutes,
-        startedAt: new Date(newSub.started_at).toISOString(),
-        expiresAt,
-        remainingSeconds: timeLimitSeconds,
+        startedAt: startedAt.toISOString(),
+        expiresAt: deadline === null ? null : new Date(deadline).toISOString(),
+        remainingSeconds: deadline === null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000)),
         totalQuestions: questions.length,
         questions: questions.map((q) => ({
           id: q.id,
@@ -542,6 +545,7 @@ export class QuizzesService {
   // 4. API Học viên: Nộp bài & Chấm tự động trắc nghiệm (Submit & Auto-Grade)
   // ---------------------------------------------------------------------------
   async submitQuiz(quizId: string, dto: SubmitQuizDto, user: CurrentUserPayload) {
+    const now = new Date();
     if (user.role !== Role.STUDENT && user.role !== Role.ADMIN) {
       throw new ForbiddenException('Chỉ học viên mới có thể nộp bài');
     }
@@ -574,12 +578,17 @@ export class QuizzesService {
       );
     }
 
-    if (submission.status === 'graded') {
-      throw new BadRequestException('Bài thi này đã được chấm điểm trước đó');
+    if (submission.status !== 'in_progress' && submission.status !== 'draft') {
+      throw new BadRequestException('Phiên làm bài này đã kết thúc');
     }
 
-    const now = new Date();
     const startedAt = new Date(submission.started_at);
+    const timeLimitMinutes = ctx.time_limit_minutes;
+    const deadline = this.getDeadline(startedAt, timeLimitMinutes);
+    if (timeLimitMinutes !== null && deadline !== null && now.getTime() >= deadline) {
+      await this.expireAttempt(submission.id, timeLimitMinutes);
+      throw new GoneException('Phiên làm bài đã hết giờ nộp');
+    }
     const timeSpentSeconds = Math.max(0, Math.floor((now.getTime() - startedAt.getTime()) / 1000));
 
     // Lấy toàn bộ câu hỏi và đáp án đúng để thực hiện CHẤM TỰ ĐỘNG
@@ -677,13 +686,17 @@ export class QuizzesService {
     };
 
     // Lưu kết quả vào cơ sở dữ liệu
-    await this.db.query(
+    const graded = await this.db.queryOne(
       `UPDATE submissions
        SET score = $1, status = 'graded', answers = $2,
            completed_at = NOW(), submitted_at = NOW(), time_spent_seconds = $3
-       WHERE id = $4`,
+       WHERE id = $4 AND status IN ('in_progress', 'draft')
+       RETURNING id`,
       [finalScore, JSON.stringify(answersReport), timeSpentSeconds, submission.id],
     );
+    if (!graded) {
+      throw new BadRequestException('Phiên làm bài này đã kết thúc');
+    }
 
     // Nếu học viên ĐẠT (isPassed) -> Tự động đánh dấu hoàn thành bài học trong progress_records
     if (isPassed && user.role === Role.STUDENT) {

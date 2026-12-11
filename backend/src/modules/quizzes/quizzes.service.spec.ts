@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
   ForbiddenException,
+  GoneException,
   NotFoundException,
 } from '@nestjs/common';
 import { QuizzesService } from './quizzes.service';
@@ -295,6 +296,27 @@ describe('QuizzesService', () => {
         BadRequestException,
       );
     });
+
+    it('should count an expired attempt toward the attempt limit', async () => {
+      mockDb.queryOne
+        .mockResolvedValueOnce({ ...mockQuizContext, max_attempts: 1 })
+        .mockResolvedValueOnce({ id: 'enr-1', status: 'active' });
+      mockDb.query
+        .mockResolvedValueOnce([{ id: 'q-1', options: [] }])
+        .mockResolvedValueOnce([{
+          id: 'expired-attempt',
+          status: 'in_progress',
+          started_at: new Date(Date.now() - 16 * 60_000),
+        }])
+        .mockResolvedValueOnce([]);
+
+      await expect(service.startQuiz(mockQuizId, studentUser)).rejects.toThrow('hết số lần');
+      expect(mockDb.query).toHaveBeenLastCalledWith(
+        expect.stringContaining("SET status = 'submitted'"),
+        [15 * 60, 'expired-attempt'],
+      );
+      expect(mockDb.queryOne).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('submitQuiz (Auto-grading engine)', () => {
@@ -318,6 +340,31 @@ describe('QuizzesService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it.each([0, 1])('should close an attempt %d ms past its deadline without grading', async (offset) => {
+      const now = new Date('2026-01-20T12:00:00Z');
+      jest.useFakeTimers().setSystemTime(now);
+      try {
+        mockDb.queryOne
+          .mockResolvedValueOnce(mockQuizContext)
+          .mockResolvedValueOnce({
+            id: 'sub-1',
+            status: 'in_progress',
+            started_at: new Date(now.getTime() - 15 * 60_000 - offset),
+          });
+        mockDb.query.mockResolvedValueOnce([]);
+
+        await expect(service.submitQuiz(mockQuizId, { answers: [] }, studentUser))
+          .rejects.toBeInstanceOf(GoneException);
+        expect(mockDb.query).toHaveBeenCalledTimes(1);
+        expect(mockDb.query).toHaveBeenCalledWith(
+          expect.stringContaining("SET status = 'submitted'"),
+          [15 * 60, 'sub-1'],
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('should auto-grade all correct answers, score 100%, and mark lesson completed', async () => {
       mockDb.queryOne
         .mockResolvedValueOnce(mockQuizContext)
@@ -328,7 +375,8 @@ describe('QuizzesService', () => {
           status: 'in_progress',
           started_at: new Date(Date.now() - 300000), // 5 mins ago
           attempt_number: 1,
-        });
+        })
+        .mockResolvedValueOnce({ id: 'sub-1' });
 
       mockDb.query
         .mockResolvedValueOnce([
@@ -351,7 +399,6 @@ describe('QuizzesService', () => {
             order_index: 2,
           },
         ]) // questions
-        .mockResolvedValueOnce([]) // update submission
         .mockResolvedValueOnce([]); // progress_records update
 
       const res = await service.submitQuiz(
@@ -386,7 +433,8 @@ describe('QuizzesService', () => {
           status: 'in_progress',
           started_at: new Date(),
           attempt_number: 1,
-        });
+        })
+        .mockResolvedValueOnce({ id: 'sub-1' });
 
       mockDb.query
         .mockResolvedValueOnce([
@@ -408,8 +456,7 @@ describe('QuizzesService', () => {
             explanation: 'D is right',
             order_index: 2,
           },
-        ])
-        .mockResolvedValueOnce([]);
+        ]);
 
       const res = await service.submitQuiz(
         mockQuizId,

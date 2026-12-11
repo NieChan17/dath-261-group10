@@ -60,7 +60,7 @@ export interface SubmitQuizResponse {
   data: {
     submissionId: string;
     quizId?: string;
-    score: number;
+    finalScore: number;
     passScore: number;
     isPassed: boolean;
     earnedPoints: number;

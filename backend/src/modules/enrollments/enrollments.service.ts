@@ -200,7 +200,12 @@ export class EnrollmentsService {
     // 1. In-progress lesson with saved position
     // 2. Or the first incomplete lesson
     // 3. Or first lesson if none
-    let resumeLesson = lessons.find((l) => !l.is_completed && (l.last_position_seconds ?? 0) > 0);
+    let resumeLesson = lessons
+      .filter((lesson) => !lesson.is_completed && (lesson.last_position_seconds ?? 0) > 0)
+      .sort((a, b) =>
+        new Date(b.progress_updated_at ?? 0).getTime() -
+        new Date(a.progress_updated_at ?? 0).getTime(),
+      )[0];
     if (!resumeLesson) {
       resumeLesson = lessons.find((l) => !l.is_completed) || lessons[0] || null;
     }

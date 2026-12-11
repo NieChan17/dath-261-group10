@@ -286,16 +286,30 @@ describe('EnrollmentsService', () => {
           last_position_seconds: 350,
           progress_updated_at: new Date(),
         },
+        {
+          lesson_id: 'lesson-3',
+          lesson_title: 'Lesson 3',
+          content_type: 'video',
+          duration_minutes: 20,
+          lesson_order: 3,
+          section_id: 'sec-1',
+          section_title: 'Section 1',
+          section_order: 1,
+          is_completed: false,
+          last_position_seconds: 125,
+          progress_updated_at: new Date(Date.now() + 1000),
+        },
       ]);
 
       const result = await service.getProgress(mockEnrollmentId, studentUser);
 
       expect(result.success).toBe(true);
-      expect(result.data.summary.totalLessons).toBe(2);
+      expect(result.data.summary.totalLessons).toBe(3);
       expect(result.data.summary.completedLessons).toBe(1);
-      expect(result.data.summary.percentage).toBe(50);
-      expect(result.data.resumeLesson?.lessonId).toBe('lesson-2');
-      expect(result.data.resumeLesson?.lastPositionSeconds).toBe(350);
+      expect(result.data.summary.percentage).toBe(33);
+      expect(result.data.lessons.map((lesson) => lesson.id)).toEqual(['lesson-1', 'lesson-2', 'lesson-3']);
+      expect(result.data.resumeLesson?.lessonId).toBe('lesson-3');
+      expect(result.data.resumeLesson?.lastPositionSeconds).toBe(125);
     });
 
     it('should throw ForbiddenException if enrollment belongs to someone else', async () => {
