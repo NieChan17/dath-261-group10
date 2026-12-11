@@ -65,6 +65,7 @@ const {
   resetPassword,
 } = require("../src/lib/api/auth.ts");
 const { ApiError } = require("../src/lib/api.ts");
+const { updateLessonProgress } = require("../src/lib/api/enrollments.ts");
 
 const tasks = [];
 function test(name, fn) {
@@ -223,6 +224,32 @@ test("API clients (courses, quizzes, sandbox, assignments, auth forgot) dispatch
       () => runSandboxCode({ problemId: "asg-4", code: "print(1)" }),
       (err) => err instanceof ApiError && err.status === 503,
     );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test("video lessons accept the backend material shape and save position independently of completion", async () => {
+  const originalFetch = global.fetch;
+  const media = {
+    id: "material-1",
+    type: "video",
+    fileUrl: "https://example.com/lesson.mp4",
+    durationSeconds: 480,
+  };
+  try {
+    global.fetch = async () => new Response(JSON.stringify({ success: true, data: { materials: [media] } }));
+    const lesson = await getLessonById("lesson-1");
+    assert.deepEqual(lesson.data.materials, [{ ...media, transcript: null }]);
+
+    global.fetch = async (url, options) => {
+      assert.match(url, /\/v1\/enrollments\/enrollment-1\/lessons\/lesson-1\/progress$/);
+      assert.equal(options.method, "PATCH");
+      assert.equal(options.keepalive, true);
+      assert.deepEqual(JSON.parse(options.body), { lastPositionSeconds: 125 });
+      return new Response(JSON.stringify({ success: true }));
+    };
+    await updateLessonProgress("enrollment-1", "lesson-1", { lastPositionSeconds: 125 });
   } finally {
     global.fetch = originalFetch;
   }
