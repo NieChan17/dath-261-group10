@@ -149,7 +149,47 @@ npm run db:migrate
 
 ---
 
-## 🚀 6. Hướng dẫn Khởi chạy & Kiểm thử
+## 💬 6. Thảo luận, Thông báo & Kiểm duyệt Vi phạm (M5)
+
+### 6.1. Diễn đàn Thảo luận & Q&A theo Bài học (Discussions & Comments):
+| Method | Endpoint | Vai trò | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/lessons/:lessonId/threads` | Enrolled, Inst, Admin | Tạo chủ đề thảo luận mới cho bài học |
+| `GET` | `/api/v1/lessons/:lessonId/threads` | Enrolled, Inst, Admin | Danh sách chủ đề thảo luận (lọc, tìm kiếm, sắp xếp latest/top/unanswered) |
+| `GET` | `/api/v1/threads/:id` | Enrolled, Inst, Admin | Chi tiết chủ đề thảo luận kèm cây bình luận lồng nhau (nested comments) |
+| `PUT` | `/api/v1/threads/:id` | Owner, Admin | Chỉnh sửa tiêu đề hoặc nội dung chủ đề thảo luận |
+| `DELETE` | `/api/v1/threads/:id` | Owner, Instructor, Admin | Xóa chủ đề thảo luận |
+| `PATCH` | `/api/v1/threads/:id/pin` | Instructor, Admin | Ghim hoặc bỏ ghim chủ đề thảo luận lên đầu trang |
+| `PATCH` | `/api/v1/threads/:id/lock` | Instructor, Admin | Khóa hoặc mở khóa chủ đề thảo luận ngăn bình luận mới |
+| `POST` | `/api/v1/threads/:id/vote` | Authenticated | Bình chọn (upvote) hoặc hủy bình chọn chủ đề |
+| `POST` | `/api/v1/threads/:id/comments` | Authenticated | Gửi bình luận hoặc câu trả lời lồng nhau (tự động thông báo tác giả) |
+| `PUT` | `/api/v1/comments/:id` | Owner, Admin | Cập nhật nội dung bình luận |
+| `DELETE` | `/api/v1/comments/:id` | Owner, Instructor, Admin | Xóa bình luận |
+| `PATCH` | `/api/v1/comments/:id/endorse` | Instructor, Admin | Giảng viên chứng thực câu trả lời chính xác |
+| `POST` | `/api/v1/comments/:id/vote` | Authenticated | Thích (upvote) hoặc hủy thích bình luận |
+
+### 6.2. Hệ thống Thông báo (Notifications):
+| Method | Endpoint | Vai trò | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/notifications` | Authenticated | Lấy danh sách thông báo của người dùng (phân trang, lọc chưa đọc) |
+| `GET` | `/api/v1/notifications/unread-count` | Authenticated | Lấy nhanh số lượng thông báo chưa đọc (badge count) |
+| `PATCH` | `/api/v1/notifications/:id/read` | Authenticated | Đánh dấu một thông báo cụ thể là đã đọc |
+| `PATCH` | `/api/v1/notifications/read-all` | Authenticated | Đánh dấu toàn bộ thông báo là đã đọc |
+| `DELETE` | `/api/v1/notifications/:id` | Authenticated | Xóa một thông báo |
+| `DELETE` | `/api/v1/notifications/read` | Authenticated | Dọn dẹp toàn bộ các thông báo đã đọc |
+
+### 6.3. Báo cáo Vi phạm & Kiểm duyệt Nội dung (Abuse Reports):
+| Method | Endpoint | Vai trò | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/reports` | Authenticated | Gửi báo cáo vi phạm đối với chủ đề, bình luận hoặc người dùng |
+| `GET` | `/api/v1/reports/my` | Authenticated | Xem danh sách các báo cáo vi phạm do cá nhân gửi |
+| `GET` | `/api/v1/reports` | Instructor, Admin | Danh sách toàn bộ báo cáo vi phạm cần duyệt (kèm xem trước nội dung) |
+| `GET` | `/api/v1/reports/:id` | Reporter, Inst, Admin | Xem chi tiết báo cáo vi phạm |
+| `PATCH` | `/api/v1/reports/:id/resolve` | Instructor, Admin | Xử lý báo cáo: ẩn/xóa nội dung, bác bỏ, cảnh cáo & gửi thông báo |
+
+---
+
+## 🚀 7. Hướng dẫn Khởi chạy & Kiểm thử
 
 ### Cài đặt biến môi trường:
 Tạo file `.env` tại thư mục `backend/`:
@@ -172,7 +212,7 @@ npm run build
 # Chạy ở chế độ phát triển
 npm run start:dev
 
-# Chạy bộ test tự động (67 tests qua 7 test suites)
+# Chạy bộ test tự động (100 tests qua 10 test suites)
 npm test
 ```
 

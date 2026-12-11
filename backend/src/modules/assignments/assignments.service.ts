@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as path from 'path';
 import * as fs from 'fs';
 import { DatabaseService } from '../../database/database.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/constants/roles.enum';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
@@ -18,7 +20,10 @@ import { GradeSubmissionDto } from './dto/grade-submission.dto';
 
 @Injectable()
 export class AssignmentsService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly notificationsService?: NotificationsService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // Helper Checks
@@ -86,8 +91,90 @@ export class AssignmentsService {
   }
 
   // ---------------------------------------------------------------------------
-  // 1. Quản lý Bài tập Nộp file (Giảng viên / Admin)
+  // 1. Quản lý & Liệt kê Bài tập Nộp file
   // ---------------------------------------------------------------------------
+  async listAssignments(user: CurrentUserPayload) {
+    let sql = `
+      SELECT a.id, a.title, a.description, a.allowed_file_types, a.max_file_size_mb,
+             a.due_date, a.total_points, a.pass_score, a.created_at,
+             l.id AS lesson_id, l.title AS lesson_title,
+             c.id AS course_id, c.code AS course_code, c.title AS course_title,
+             c.instructor_id,
+             (SELECT COUNT(*)::int FROM assignment_rubrics ar WHERE ar.assignment_id = a.id) AS rubrics_count
+      FROM assignments a
+      JOIN lessons l ON a.lesson_id = l.id
+      JOIN sections s ON l.section_id = s.id
+      JOIN courses c ON s.course_id = c.id
+    `;
+    const params: any[] = [];
+
+    if (user.role === Role.INSTRUCTOR) {
+      sql += ' WHERE c.instructor_id = $1';
+      params.push(user.userId);
+    } else if (user.role === Role.STUDENT) {
+      sql += ` WHERE c.is_published = TRUE OR EXISTS (
+        SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.student_id = $1
+      )`;
+      params.push(user.userId);
+    }
+
+    sql += ' ORDER BY a.due_date ASC NULLS LAST, a.created_at DESC';
+
+    const rows = await this.db.query<any>(sql, params);
+
+    const submissionsByAssignment = new Map<string, any>();
+    if (user.role === Role.STUDENT && rows.length > 0) {
+      const assignmentIds = rows.map((r) => r.id);
+      const mySubs = await this.db.query<any>(
+        `SELECT assignment_id, status, total_score, is_late, submitted_at, graded_at
+         FROM assignment_submissions
+         WHERE student_id = $1 AND assignment_id = ANY($2::uuid[])`,
+        [user.userId, assignmentIds],
+      );
+      for (const sub of mySubs) {
+        submissionsByAssignment.set(sub.assignment_id, sub);
+      }
+    }
+
+    return {
+      success: true,
+      data: rows.map((row) => {
+        const sub = submissionsByAssignment.get(row.id) || null;
+        const allowedFileTypes =
+          typeof row.allowed_file_types === 'string'
+            ? JSON.parse(row.allowed_file_types)
+            : row.allowed_file_types;
+
+        return {
+          id: row.id,
+          title: row.title,
+          description: row.description,
+          allowedFileTypes,
+          maxFileSizeMb: Number(row.max_file_size_mb),
+          dueDate: row.due_date,
+          totalPoints: Number(row.total_points),
+          passScore: Number(row.pass_score),
+          rubricsCount: Number(row.rubrics_count || 0),
+          lesson: { id: row.lesson_id, title: row.lesson_title },
+          course: {
+            id: row.course_id,
+            code: row.course_code,
+            title: row.course_title,
+          },
+          mySubmission: sub
+            ? {
+                status: sub.status,
+                totalScore: sub.total_score !== null ? Number(sub.total_score) : null,
+                isLate: Boolean(sub.is_late),
+                submittedAt: sub.submitted_at,
+                gradedAt: sub.graded_at,
+              }
+            : null,
+        };
+      }),
+    };
+  }
+
   async createAssignment(
     lessonId: string,
     dto: CreateAssignmentDto,
@@ -713,6 +800,26 @@ export class AssignmentsService {
            DO UPDATE SET is_completed = true, updated_at = NOW()`,
           [sub.student_id, sub.lesson_id, sub.course_id],
         );
+      }
+
+      if (this.notificationsService) {
+        try {
+          await this.notificationsService.create({
+            userId: sub.student_id,
+            type: 'grade_posted',
+            title: 'Bài tập của bạn đã được chấm điểm',
+            message: `Giảng viên đã chấm điểm bài tập: ${totalScore}/${Number(sub.total_points)} điểm (${isPassed ? 'Đạt' : 'Chưa đạt'}).`,
+            data: {
+              submissionId,
+              assignmentId: sub.assignment_id,
+              lessonId: sub.lesson_id,
+              totalScore,
+              isPassed,
+            },
+          });
+        } catch {
+          // Notification delivery failure does not rollback grading
+        }
       }
 
       return {

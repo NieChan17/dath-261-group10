@@ -62,8 +62,17 @@ export class AssignmentsController {
   constructor(private readonly assignmentsService: AssignmentsService) {}
 
   // ---------------------------------------------------------------------------
-  // 1. Quản lý Bài tập Nộp file (Instructor, Admin)
+  // 1. Quản lý Bài tập Nộp file (Instructor, Admin & Student List)
   // ---------------------------------------------------------------------------
+  @Get('assignments')
+  @ApiOperation({
+    summary: 'Lấy danh sách bài tập nộp file theo phạm vi người dùng (Student/Instructor/Admin)',
+  })
+  @ApiResponse({ status: 200, description: 'Danh sách bài tập kèm thông tin khóa học & tiến độ nộp' })
+  async listAssignments(@CurrentUser() user: CurrentUserPayload) {
+    return this.assignmentsService.listAssignments(user);
+  }
+
   @Post('lessons/:lessonId/assignments')
   @Roles(Role.INSTRUCTOR, Role.ADMIN)
   @ApiOperation({ summary: 'Tạo bài tập nộp file mới kèm bộ tiêu chí rubric chấm điểm' })

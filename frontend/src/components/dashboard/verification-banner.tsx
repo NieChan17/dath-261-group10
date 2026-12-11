@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
+import { ROUTES } from "@/lib/constants";
 
 export function VerificationBanner() {
   return (
@@ -26,18 +28,22 @@ export function VerificationBanner() {
 
       {/* Right: Dual CTA Buttons */}
       <div className="verification-banner__actions_01 flex items-center gap-3 shrink-0">
-        <button
-          type="button"
-          className="verification-banner__explore-btn_01 rounded-lg border border-[#c3c6d7] bg-white px-4 py-2 text-xs font-bold text-[#0b1c30] shadow-xs hover:bg-[#f8f9ff] transition-all"
-        >
-          Explore Citation Engine
-        </button>
-        <button
-          type="button"
-          className="verification-banner__request-btn_01 rounded-lg bg-[#2563eb] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1d4ed8] transition-all"
-        >
-          Request New Syllabus
-        </button>
+        <Link href={ROUTES.COURSES}>
+          <button
+            type="button"
+            className="verification-banner__explore-btn_01 rounded-lg border border-[#c3c6d7] bg-white px-4 py-2 text-xs font-bold text-[#0b1c30] shadow-xs hover:bg-[#f8f9ff] transition-all cursor-pointer"
+          >
+            Explore Catalog
+          </button>
+        </Link>
+        <Link href={ROUTES.DISCUSSIONS}>
+          <button
+            type="button"
+            className="verification-banner__request-btn_01 rounded-lg bg-[#2563eb] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1d4ed8] transition-all cursor-pointer"
+          >
+            Course Discussions
+          </button>
+        </Link>
       </div>
     </div>
   );
