@@ -71,9 +71,9 @@ export interface BackendCourseDetail {
 export interface BackendLessonMaterial {
   id: string;
   type: string;
-  file_url: string;
+  fileUrl: string;
   transcript: string | null;
-  duration_seconds: number | null;
+  durationSeconds: number | null;
 }
 
 export interface BackendLessonDetail {
@@ -147,8 +147,26 @@ export async function getCourseById(courseId: string): Promise<CourseDetailRespo
   });
 }
 
+type LessonMaterialPayload = Pick<BackendLessonMaterial, "id" | "type"> &
+  Partial<BackendLessonMaterial> & { file_url?: string; duration_seconds?: number | null };
+
 export async function getLessonById(lessonId: string): Promise<LessonDetailResponse> {
-  return apiClient<LessonDetailResponse>(`/v1/lessons/${lessonId}`, {
+  const response = await apiClient<Omit<LessonDetailResponse, "data"> & {
+    data: Omit<BackendLessonDetail, "materials"> & { materials: LessonMaterialPayload[] };
+  }>(`/v1/lessons/${lessonId}`, {
     method: "GET",
   });
+  return {
+    ...response,
+    data: {
+      ...response.data,
+      materials: (response.data.materials ?? []).map((material) => ({
+        id: material.id,
+        type: material.type,
+        fileUrl: material.fileUrl ?? material.file_url ?? "",
+        transcript: material.transcript ?? null,
+        durationSeconds: material.durationSeconds ?? material.duration_seconds ?? null,
+      })),
+    },
+  };
 }

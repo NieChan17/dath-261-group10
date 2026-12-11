@@ -84,6 +84,7 @@ export async function updateLessonProgress(
     {
       method: 'PATCH',
       credentials: 'include',
+      keepalive: payload.lastPositionSeconds !== undefined,
       body: JSON.stringify(payload),
     },
   );
