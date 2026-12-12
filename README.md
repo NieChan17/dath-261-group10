@@ -31,15 +31,10 @@ The platform enforces Role-Based Access Control (RBAC) across three primary acto
 - **Interaction & Alerts:** Lesson-based discussion forums / Q&A threads, in-app notifications for deadlines/updates, and content reporting mechanisms.
 - **Administration & Reporting:** User and course lifecycle management, audit logs, and core performance metrics (enrollment counts, completion rates).
 
-### 2. Advanced Component (Selected Research Direction)
-*The platform integrates at least one measurable, verifiable advanced module:*
-- **Track 1:** Grounded AI Teaching Assistant (RAG-based contextual Q&A citing course references).
-- **Track 2:** Personalized Learning Path & Recommendation Engine.
-- **Track 3:** Mastery-Based Adaptive Learning & Skill Trees.
-- **Track 4:** Automated Code Assessment Sandbox & Academic Integrity Guard.
-- **Track 5:** Learning Analytics & Early Warning Prediction System.
-- **Track 6:** Real-Time Collaborative Classroom & Live Study Rooms.
-- **Track 7:** Offline-First PWA with Background Sync & WCAG Accessibility.
+### 2. Selected Advanced Components
+EduPulse integrates two measurable, end-to-end verified advanced components directly into the main learning workflow:
+- **Primary Track — Track 1 (Grounded AI Teaching Assistant):** Hybrid retrieval (`BAAI/bge-m3` 1024-d dense vectors via PostgreSQL `pgvector` HNSW + `tsvector` full-text search fused via Reciprocal Rank Fusion), interactive clickable citations, empirically calibrated cosine similarity Out-of-Scope guardrail ($\tau = 0.55$, 100% OOS refusal on 106 bilingual BK-LMS questions), automatic courseware-to-RAG synchronization on material upload, and SSE streaming LLM answers (`qwen2.5:7b` / `gemini-3.5-flash-lite`).
+- **Secondary Track — Isolated Code Execution Sandbox (Track 4 Extension):** Ephemeral Docker Python runner enforcing Linux `cgroups v2` kernel limits (`--memory=128m`, `--cpus=0.5`, `--pids-limit=32`, `--network none`, `--read-only`, `--cap-drop=ALL`, 10-second hard watchdog) for programming assignments.
 
 ---
 
@@ -79,28 +74,61 @@ The platform enforces Role-Based Access Control (RBAC) across three primary acto
 
 ---
 
+## 🌐 Live Deployment & Demo Credentials
+
+- **Production Deployment URL:** `<INSERT_PRODUCTION_URL>`
+- **Local Development URL:** `http://localhost:3000` (API Swagger when enabled: `http://localhost:5000/api/docs`)
+
+Seeded demo accounts (idempotent via `npm run db:seed` — 5 users, 6 courses: `CO3103`, `CO3001`, `CS4010`, `SE4990`, `CO2003`, `CO3005`, 6 enrollments):
+- **Student:** `student@edupulse.hcmut.edu.vn` / `Student@123456`
+- **Instructor:** `instructor@edupulse.hcmut.edu.vn` / `Instructor@123456`
+- **Administrator:** `admin@edupulse.hcmut.edu.vn` / `Admin@123456`
+
+---
+
 ## 🚀 Getting Started
 
-### Quick Start (Local Development with Docker)
+### Quick Start (Local Reproduction with Docker)
 
-1. Copy `.env.example` to `.env` and set database/JWT variables for your local environment.
-2. Start PostgreSQL (`pgvector`), AI RAG service, backend, frontend, and Nginx:
+1. Copy `.env.example` to `.env` and configure database/JWT/AI environment variables.
+2. Build the isolated Python sandbox runner image (required for coding assignments):
    ```bash
-   docker compose up --build
+   docker build -t edupulse-python-runner:latest service/sandbox/runners/python/
    ```
-3. Run database migrations and idempotent demo seeding (`backend/`):
+3. Start PostgreSQL (`pgvector`), AI RAG service, NestJS backend, Next.js frontend, and Nginx:
+   ```bash
+   docker compose up -d --build
+   ```
+4. Apply all 13 SQL migrations (`V001`–`V013`, 26 tables) and run idempotent demo seeding (`backend/`):
    ```bash
    cd backend
    npm ci
    npm run db:migrate
    npm run db:seed
    ```
-4. Seeded demo credentials (`http://localhost:3000/login`):
-   - **Student:** `student@edupulse.hcmut.edu.vn` / `Student@123456`
-   - **Instructor:** `instructor@edupulse.hcmut.edu.vn` / `Instructor@123456`
-   - **Admin:** `admin@edupulse.hcmut.edu.vn` / `Admin@123456`
+5. *(Optional — Local AI RAG Sample Corpus)* Ingest sample courseware into `rag-service` so the AI Tutor has immediate grounded chunks locally:
+   ```bash
+   docker compose exec rag-service python -m app.cli ingest --course-id CO3001 --file /app/sample_data/system-modeling-slides.pdf
+   ```
+6. Run automated verification suites:
+   ```bash
+   # Backend Jest unit & security suite (151/151 tests across 17 suites)
+   cd backend && npm test -- --runInBand
 
-### Further Documentation
+   # Frontend domain & API integration suite (76/76 tests across 9 files)
+   cd ../frontend && for f in tests/*.test.cjs; do node "$f"; done
 
-- Production architecture, cloud PaaS Blueprint (`render.yaml`), TLS setup, and backup procedures: [DEPLOYMENT.md](./DEPLOYMENT.md)
-- OWASP Top 10 security audit findings and hardening controls: [SECURITY.md](./SECURITY.md)
+   # Browser E2E suite (Playwright)
+   npx playwright test
+   ```
+
+### Documentation & Final Delivery Artifacts
+
+- **REST API Specification (15 Controllers / 94 Endpoints + AI Service):** [docs/API_SPEC.md](./docs/API_SPEC.md)
+- **Database Schema & ERD (26 Tables, V001–V013):** [backend/ERD.md](./backend/ERD.md)
+- **Test Plan, Automated Test Report & Advanced Evaluation:** [docs/TEST_AND_EVALUATION_REPORT.md](./docs/TEST_AND_EVALUATION_REPORT.md)
+- **AI RAG Quantitative Evaluation Raw Results (106 QA + RAGAS):** [service/ai-service/eval/results/](./service/ai-service/eval/results/)
+- **Production Deployment, Cloud Blueprint (`render.yaml`) & Runbook:** [DEPLOYMENT.md](./DEPLOYMENT.md)
+- **OWASP Top 10:2021 Security Audit & Hardening Controls:** [SECURITY.md](./SECURITY.md)
+- **Docker cgroups v2 Sandbox Security Audit:** [service/sandbox/docs/security-audit-cgroups.md](./service/sandbox/docs/security-audit-cgroups.md)
+- **Live Demo Script (English) & Backup Video:** [demo/DEMO_SCRIPT_EN.md](./demo/DEMO_SCRIPT_EN.md) | [demo/edupulse-demo.webm](./demo/edupulse-demo.webm)

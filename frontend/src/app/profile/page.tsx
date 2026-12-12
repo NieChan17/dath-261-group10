@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { extractAuthUser, getCurrentUser } from "@/lib/api/auth";
 import { getMyEnrollments } from "@/lib/api/enrollments";
 import { getMyReports } from "@/lib/api/reports";
@@ -30,6 +31,7 @@ const DEMO_PROFILE: User = {
 };
 
 export default function ProfilePage() {
+  const router = useRouter();
   const [user, setUser] = React.useState<User | null>(null);
   const [enrollments, setEnrollments] = React.useState<UserEnrolledCourse[]>([]);
   const [reports, setReports] = React.useState<AbuseReportItem[]>([]);
@@ -59,9 +61,14 @@ export default function ProfilePage() {
 
           if (enrRes?.data) setEnrollments(enrRes.data);
           if (repRes?.data) setReports(repRes.data);
+        } else {
+          router.replace(ROUTES.LOGIN);
         }
       } catch {
-        // Offline / guest fallback
+        // Redirect unauthenticated guests to login instead of showing demo profile
+        if (active) {
+          router.replace(ROUTES.LOGIN);
+        }
       } finally {
         if (active) setIsLoading(false);
       }
@@ -71,20 +78,21 @@ export default function ProfilePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [router]);
 
-  if (isLoading) {
+  if (isLoading || !user) {
     return (
       <div className="min-h-[calc(100vh-8rem)] bg-[#f8f9ff] flex items-center justify-center">
         <div className="flex items-center gap-2 text-xs text-[#737686]">
           <Loader2 className="h-4 w-4 animate-spin text-[#2563eb]" />
-          <span>Loading profile &amp; account details...</span>
+          <span>{isLoading ? "Loading profile & account details..." : "Redirecting to sign in..."}</span>
         </div>
       </div>
     );
   }
 
-  const displayUser = user || DEMO_PROFILE;
+  /* const displayUser = user || DEMO_PROFILE; */
+  const displayUser = user;
   const isInstructorRole = displayUser.role === "instructor";
   const isAdminRole = displayUser.role === "admin";
   const isStudentRole = displayUser.role === "student";

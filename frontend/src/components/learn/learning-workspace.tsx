@@ -88,9 +88,12 @@ export function LearningWorkspace({
   const [discussionCount, setDiscussionCount] = React.useState<number>(3);
 
   // Live course / progress state (falls back cleanly to demo mode when unavailable)
+  /*
   const [isLoading, setIsLoading] = React.useState<boolean>(
     Boolean(initialCourseId && isUuid(initialCourseId)),
   );
+  */
+  const [isLoading, setIsLoading] = React.useState<boolean>(true);
   const [courseDetail, setCourseDetail] = React.useState<BackendCourseDetail | null>(null);
   const [enrollmentId, setEnrollmentId] = React.useState<string | null>(null);
   const [activeLessonId, setActiveLessonId] = React.useState<string>(
@@ -203,6 +206,14 @@ export function LearningWorkspace({
             : resumeId || findLessonInSections(sections)?.lesson.id || "";
         if (preferredLessonId) {
           setActiveLessonId(preferredLessonId);
+          if (isUuid(preferredLessonId)) {
+            try {
+              const lessonRes = await getLessonById(preferredLessonId);
+              if (active) setLessonDetail(lessonRes.data);
+            } catch {
+              if (active) setLessonDetail(null);
+            }
+          }
         }
       } catch {
         // Fallback to demo state cleanly
@@ -222,6 +233,14 @@ export function LearningWorkspace({
       setLessonDetail(null);
       return;
     }
+    if (typeof window !== "undefined") {
+      setNotesDraft(
+        localStorage.getItem(`edupulse_lesson_notes_${activeLessonId}`) || "",
+      );
+    }
+    if (lessonDetail?.id === activeLessonId) {
+      return;
+    }
     let active = true;
     getLessonById(activeLessonId)
       .then((res) => {
@@ -231,16 +250,10 @@ export function LearningWorkspace({
         if (active) setLessonDetail(null);
       });
 
-    if (typeof window !== "undefined") {
-      setNotesDraft(
-        localStorage.getItem(`edupulse_lesson_notes_${activeLessonId}`) || "",
-      );
-    }
-
     return () => {
       active = false;
     };
-  }, [activeLessonId]);
+  }, [activeLessonId, lessonDetail?.id]);
 
   const sections = courseDetail?.sections || [];
   const activeContext = courseDetail
@@ -343,7 +356,20 @@ export function LearningWorkspace({
       data-component="MyLearningPage"
       className="my-learning__container_01 min-h-[calc(100vh-8rem)] bg-[#f8f9ff] pb-16"
     >
-      <div className="my-learning__content_01 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-6">
+      {/* <div className="my-learning__content_01 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-6"> */}
+      <div className="my-learning__content_01 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 space-y-6">
+        <header className="my-learning__header_01 space-y-1.5">
+          <div className="my-learning__eyebrow_01 flex items-center gap-2 text-xs font-bold text-[#2563eb] uppercase tracking-wider">
+            <BookOpen className="h-4 w-4" />
+            <span>Interactive Learning Studio</span>
+          </div>
+          <h1 className="my-learning__title_01 font-display text-3xl font-extrabold text-[#0b1c30] tracking-tight">
+            My Learning Workspace
+          </h1>
+          <p className="my-learning__desc_01 text-xs text-[#737686] max-w-2xl leading-relaxed">
+            Continue your enrolled courses, review lessons, and practice with the grounded AI tutor.
+          </p>
+        </header>
         {/* Deprecated mock split-screen AI workstation (BUG-005): unified onto live Header ChatDrawer
         {isAiGroundedMode ? (
           <div className="my-learning__ai-workstation_01 flex flex-col lg:flex-row gap-6 items-start transition-all duration-500 ease-out animate-in fade-in-0 slide-in-from-bottom-1">
@@ -556,11 +582,13 @@ export function LearningWorkspace({
                   </button>
                 </div>
 
+                {/*
                 {courseDetail && (
                   <span className="text-[11px] font-mono text-[#737686] pr-1">
                     {courseDetail.code} • {enrollmentId ? "Progress Synced" : "Preview Mode"}
                   </span>
                 )}
+                */}
               </div>
 
               {/* Tab Body */}

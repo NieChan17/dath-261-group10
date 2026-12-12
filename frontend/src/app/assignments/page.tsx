@@ -12,6 +12,7 @@ import {
   FileUp,
   Award,
   ShieldCheck,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -126,7 +127,11 @@ function mapSandboxProblemToCard(p: SandboxProblem): AssignmentItem {
 }
 
 export default function AssignmentsPage() {
+  /*
   const [problems, setProblems] = React.useState<AssignmentItem[]>(ASSIGNMENTS_DATA);
+  */
+  const [problems, setProblems] = React.useState<AssignmentItem[]>([]);
+  const [isLoading, setIsLoading] = React.useState<boolean>(true);
   const [fileAssignments, setFileAssignments] = React.useState<FileAssignmentSummary[]>(
     [],
   );
@@ -154,12 +159,15 @@ export default function AssignmentsPage() {
       if (problemsRes?.data && problemsRes.data.length > 0) {
         setProblems(problemsRes.data.map(mapSandboxProblemToCard));
         setDataMode("live");
+      } else {
+        setProblems(ASSIGNMENTS_DATA);
       }
 
       if (fileListRes?.data && fileListRes.data.length > 0) {
         setFileAssignments(fileListRes.data);
         setDataMode("live");
       }
+      setIsLoading(false);
     }
 
     loadAssignmentsHub();
@@ -203,12 +211,15 @@ export default function AssignmentsPage() {
             <h1 className="font-display text-3xl font-extrabold text-[#0b1c30] tracking-tight">
               Assignments &amp; Algorithmic Challenges
             </h1>
+            {/*
             <p className="text-xs text-[#737686] max-w-2xl leading-relaxed">
               Isolated Docker Python execution sandboxes with automated test suites alongside
               institutional rubric-graded file deliverables.
             </p>
+            */}
           </div>
 
+          {/*
           <div className="flex flex-wrap items-center gap-2">
             {sandboxReady !== null && (
               <span
@@ -234,9 +245,19 @@ export default function AssignmentsPage() {
               </span>
             )}
           </div>
+          */}
         </div>
 
         {/* File Rubric Assignments Section (When signed in & backend provides them) */}
+        {isLoading ? (
+          <div className="assignments__loading_01 flex min-h-[260px] items-center justify-center rounded-[16px] border border-[#e2e8f0] bg-white">
+            <div className="flex items-center gap-2 text-xs text-[#737686]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#2563eb]" />
+              <span>Loading assignments &amp; coding labs...</span>
+            </div>
+          </div>
+        ) : (
+        <>
         {fileAssignments.length > 0 && (
           <section
             data-component="CourseFileAssignments"
@@ -247,9 +268,11 @@ export default function AssignmentsPage() {
                 <FileUp className="h-4 w-4 text-[#006a61]" />
                 <span>Course File Deliverables &amp; Rubrics</span>
               </h2>
+              {/*
               <span className="text-[11px] text-[#737686]">
                 Submit project packages &amp; track rubric grading
               </span>
+              */}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -309,12 +332,21 @@ export default function AssignmentsPage() {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3.5 rounded-[15px] bg-white border border-[#e2e8f0] shadow-2xs">
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#737686] pointer-events-none" />
+            {/*
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search problem title, runtime, or concepts..."
               className="w-full h-9 pl-9.5 pr-4 rounded-lg border border-[#e2e8f0] bg-[#f8f9ff] text-xs text-[#0b1c30] placeholder:text-[#737686] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
+            />
+            */}
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search problem title, runtime, or concepts..."
+              className="w-full h-9 pl-10 pr-4 rounded-lg border border-[#e2e8f0] bg-[#f8f9ff] text-xs text-[#0b1c30] placeholder:text-[#737686] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563eb]"
             />
           </div>
 
@@ -409,9 +441,11 @@ export default function AssignmentsPage() {
                       <HardDrive className="h-3 w-3" />
                       <span>{asg.memoryLimit}</span>
                     </span>
+                    {/*
                     <span className="ml-auto font-semibold text-[#0b1c30]">
                       {asg.passRate}
                     </span>
+                    */}
                   </div>
                 </div>
 
@@ -433,6 +467,8 @@ export default function AssignmentsPage() {
             );
           })}
         </div>
+        </>
+        )}
       </div>
     </div>
   );

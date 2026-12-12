@@ -102,7 +102,7 @@ export default function AdminReportsPage() {
           title="Content Reports"
           description="Review reported discussion threads, comments, and moderation actions."
         />
-        {list.phase === "ready" && <Badge variant="secondary">Live Moderation API</Badge>}
+
       </div>
 
       <div className="grid gap-4 sm:grid-cols-[1fr_200px_180px]">

@@ -10,7 +10,7 @@ import {
   isStudentSessionRole,
   normalizeCourseCardFromApi,
 } from "@/lib/learner-adapters";
-import { Search, SlidersHorizontal, BookOpen } from "lucide-react";
+import { Search, SlidersHorizontal, BookOpen, Loader2 } from "lucide-react";
 
 const CATALOG_COURSES: (CourseCardData & { level: "Beginner" | "Intermediate" | "Advanced" })[] = [
   {
@@ -100,10 +100,17 @@ function CoursesCatalogContent() {
   const searchParams = useSearchParams();
   const initialSearch = searchParams.get("search") || "";
 
+  /*
   const [courses, setCourses] = React.useState<
     (CourseCardData & { level?: string })[]
   >(CATALOG_COURSES);
   const [dataMode, setDataMode] = React.useState<"live" | "demo">("demo");
+  */
+  const [courses, setCourses] = React.useState<
+    (CourseCardData & { level?: string })[]
+  >([]);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [dataMode, setDataMode] = React.useState<"live" | "demo">("live");
   const [selectedCategory, setSelectedCategory] = React.useState("All");
   const [selectedLevel, setSelectedLevel] = React.useState("All Levels");
   const [searchQuery, setSearchQuery] = React.useState(initialSearch);
@@ -147,9 +154,18 @@ function CoursesCatalogContent() {
             ),
           );
           setDataMode("live");
+        } else {
+          setCourses(CATALOG_COURSES);
+          setDataMode("demo");
         }
       } catch {
         // Fallback to static CATALOG_COURSES when backend is unreachable
+        if (active) {
+          setCourses(CATALOG_COURSES);
+          setDataMode("demo");
+        }
+      } finally {
+        if (active) setIsLoading(false);
       }
     }
 
@@ -189,20 +205,26 @@ function CoursesCatalogContent() {
     >
       <div className="courses-catalog__content_01 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 space-y-8">
         {/* 1. Header Banner */}
-        <div className="courses-catalog__header_01 space-y-2">
+        <div className="courses-catalog__header_01 space-y-1.5">
           <div className="flex items-center gap-2 text-xs font-bold text-[#2563eb] uppercase tracking-wider">
             <BookOpen className="h-4 w-4" />
             <span>Academic &amp; Systems Catalog</span>
-            {dataMode === "demo" && (
+            {!isLoading && dataMode === "demo" && (
               <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800 normal-case">
                 Demo Mode
               </span>
             )}
           </div>
+          {/*
           <h1 className="courses-catalog__title_01 font-display text-3xl sm:text-4xl font-extrabold text-[#0b1c30] tracking-tight">
+          */}
+          <h1 className="courses-catalog__title_01 font-display text-3xl font-extrabold text-[#0b1c30] tracking-tight">
             Verified Engineering Curricula
           </h1>
+          {/*
           <p className="courses-catalog__desc_01 text-sm text-[#434655] max-w-2xl leading-relaxed">
+          */}
+          <p className="courses-catalog__desc_01 text-xs text-[#737686] max-w-2xl leading-relaxed">
             Explore rigorous courses across software engineering, cloud security, RAG pipelines,
             and high-performance systems computing.
           </p>
@@ -266,7 +288,14 @@ function CoursesCatalogContent() {
         </div>
 
         {/* 4. Course Cards Grid */}
-        {filteredCourses.length > 0 ? (
+        {isLoading ? (
+          <div className="courses-catalog__loading_01 flex min-h-[260px] items-center justify-center rounded-[15px] border border-[#e2e8f0] bg-white">
+            <div className="flex items-center gap-2 text-xs text-[#737686]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#2563eb]" />
+              <span>Loading course catalog...</span>
+            </div>
+          </div>
+        ) : filteredCourses.length > 0 ? (
           <div className="courses-catalog__grid_01 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredCourses.map((course) => (
               <CourseCard key={course.id} course={course} />

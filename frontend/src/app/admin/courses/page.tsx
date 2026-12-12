@@ -124,7 +124,6 @@ export default function AdminCoursesPage() {
   return (
     <div data-component="AdminCoursesPage" className="admin-courses__container_01 space-y-6">
       <AdminHeading title="Courses" description="Inspect published courses, instructors and active enrollments." />
-      <p className="text-sm text-muted-foreground">The course API only lists published courses. Drafts disappear from this list after you move them to draft.</p>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_220px_220px]">
         <div className="space-y-2 sm:col-span-2 lg:col-span-1">
           <label htmlFor="course-search" className="text-sm font-medium">Search Courses</label>

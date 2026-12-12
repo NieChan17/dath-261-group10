@@ -7,7 +7,7 @@ import { ROUTES } from "@/lib/constants";
 import { extractAuthUser, getCurrentUser, logoutUser } from "@/lib/api/auth";
 import { getUserInitials, resolveHeaderWorkspace } from "@/lib/learner-adapters";
 import type { User } from "@/types/auth";
-import { LayoutGrid, LogOut, Search, Sparkles } from "lucide-react";
+import { LayoutGrid, LogOut, Search, Sparkles, User as UserIcon } from "lucide-react";
 import { ChatDrawer } from "@/components/ai/chat-drawer";
 import { NotificationBell } from "@/components/layout/notification-bell";
 
@@ -142,10 +142,28 @@ export function Header() {
     ];
   } else if (!isPortalPage) {
     // Default Learner Workspace
+    const isCourseLearnPage = /^\/courses\/[^/]+\/learn(?:\/|$)/.test(pathname || "");
+    /*
     navItems = [
       { label: "Home", href: ROUTES.HOME, isActive: pathname === "/" },
       { label: "Catalog", href: ROUTES.COURSES, isActive: pathname === "/courses" || pathname?.startsWith("/courses/") },
       { label: "My Learning", href: "/my-learning", isActive: pathname?.startsWith("/my-learning") },
+      { label: "Assignments", href: ROUTES.ASSIGNMENTS, isActive: pathname?.startsWith("/assignments") },
+      { label: "Analytics", href: ROUTES.ANALYTICS, isActive: pathname?.startsWith("/analytics") },
+    ];
+    */
+    navItems = [
+      { label: "Home", href: ROUTES.HOME, isActive: pathname === "/" },
+      {
+        label: "Catalog",
+        href: ROUTES.COURSES,
+        isActive: (pathname === "/courses" || Boolean(pathname?.startsWith("/courses/"))) && !isCourseLearnPage,
+      },
+      {
+        label: "My Learning",
+        href: isCourseLearnPage ? pathname : "/my-learning",
+        isActive: Boolean(pathname?.startsWith("/my-learning")) || isCourseLearnPage,
+      },
       { label: "Assignments", href: ROUTES.ASSIGNMENTS, isActive: pathname?.startsWith("/assignments") },
       { label: "Analytics", href: ROUTES.ANALYTICS, isActive: pathname?.startsWith("/analytics") },
     ];
@@ -231,7 +249,7 @@ export function Header() {
               <span className="hidden sm:inline">Portals</span>
             </Link>
 
-            {/* Search Input (Scoped to Learner Workspace to prevent cross-role catalog escape) */}
+            {/* Search Input hidden on Student navbar
             {!isAdminWorkspace && !isInstructorWorkspace && !isPortalPage && (
               <form
                 onSubmit={(e) => {
@@ -260,6 +278,7 @@ export function Header() {
                 </kbd>
               </form>
             )}
+            */}
 
             {/* Notification Bell Button */}
             <NotificationBell
@@ -300,9 +319,19 @@ export function Header() {
                 </>
               ) : (
                 <>
+                  {/*
                   {pathname !== ROUTES.LOGIN && (
                     <Link
                       href={ROUTES.LOGIN}
+                      className="header__signin-link_01 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 text-[#434655] hover:text-[#0b1c30] hover:bg-[#f8f9ff] transition-colors"
+                    >
+                      Sign In
+                    </Link>
+                  )}
+                  */}
+                  {pathname !== ROUTES.PORTAL && pathname !== ROUTES.LOGIN && (
+                    <Link
+                      href={ROUTES.PORTAL}
                       className="header__signin-link_01 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 text-[#434655] hover:text-[#0b1c30] hover:bg-[#f8f9ff] transition-colors"
                     >
                       Sign In
@@ -318,28 +347,19 @@ export function Header() {
               )}
             </div>
 
-            {/* User Profile Avatar Button */}
-            <Link href={ROUTES.PROFILE} className="shrink-0">
-              <button
-                type="button"
-                className="header__avatar-btn_01 relative h-9 w-9 rounded-full overflow-hidden ring-2 ring-[#e2e8f0] hover:ring-[#2563eb] transition-all bg-[#eff4ff] flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
-                title={currentUser?.fullName || "View Profile"}
-              >
-                {currentUser?.avatarUrl && !imgError ? (
-                  <img
-                    src={currentUser.avatarUrl}
-                    alt={currentUser.fullName || "User avatar"}
-                    className="h-full w-full object-cover"
-                    onError={() => setImgError(true)}
-                  />
-                ) : (
-                  <span className="font-display font-bold text-xs text-[#2563eb]">
-                    {getUserInitials(currentUser?.fullName, currentUser?.email)}
-                  </span>
-                )}
-                <span className="header__avatar-dot_01 absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-[#006a61] ring-2 ring-white" />
-              </button>
-            </Link>
+            {/* User Profile Avatar Button (Only rendered when authenticated) */}
+            {currentUser && (
+              <Link href={ROUTES.PROFILE} className="shrink-0">
+                <button
+                  type="button"
+                  className="header__avatar-btn_01 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#dce9ff] bg-[#eff4ff] text-[#2563eb] hover:bg-[#dce9ff]/70 transition-all cursor-pointer active:scale-95"
+                  title={currentUser.fullName || "View Profile"}
+                  aria-label={currentUser.fullName || "View Profile"}
+                >
+                  <UserIcon className="h-[18px] w-[18px]" />
+                </button>
+              </Link>
+            )}
           </div>
         </div>
       </header>
