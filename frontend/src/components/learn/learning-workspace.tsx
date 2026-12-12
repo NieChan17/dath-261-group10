@@ -23,6 +23,7 @@ import {
   getMyEnrollments,
   updateLessonProgress,
 } from "@/lib/api/enrollments";
+import { resolveMaterialUrl } from "@/lib/api/materials";
 import { isStudentSessionRole } from "@/lib/learner-adapters";
 import { isUuid, SEEDED_DEFAULT_LESSON_ID } from "@/lib/m5-adapters";
 import { ROUTES } from "@/lib/constants";
@@ -343,6 +344,7 @@ export function LearningWorkspace({
       className="my-learning__container_01 min-h-[calc(100vh-8rem)] bg-[#f8f9ff] pb-16"
     >
       <div className="my-learning__content_01 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-6">
+        {/* Deprecated mock split-screen AI workstation (BUG-005): unified onto live Header ChatDrawer
         {isAiGroundedMode ? (
           <div className="my-learning__ai-workstation_01 flex flex-col lg:flex-row gap-6 items-start transition-all duration-500 ease-out animate-in fade-in-0 slide-in-from-bottom-1">
             <main className="flex-1 w-full lg:w-[62%] space-y-6 transition-all duration-500">
@@ -362,6 +364,7 @@ export function LearningWorkspace({
             </aside>
           </div>
         ) : (
+        */}
           <div className="my-learning__standard-layout_01 flex flex-col lg:flex-row gap-6 items-start transition-all duration-500 ease-out animate-in fade-in-0 slide-in-from-bottom-1">
             <div className="transition-all duration-500 ease-out animate-in fade-in-0 slide-in-from-left-4 w-full lg:w-auto">
               <SyllabusSidebar
@@ -409,7 +412,10 @@ export function LearningWorkspace({
 
                   <button
                     type="button"
-                    onClick={() => setIsAiGroundedMode(true)}
+                    onClick={() => {
+                      /* setIsAiGroundedMode(true); */
+                      window.dispatchEvent(new CustomEvent("edupulse:open-ai-drawer"));
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#86f2e4] bg-[#eff4ff] px-3.5 py-1.5 text-xs font-bold text-[#006a61] hover:bg-[#dce9ff] transition-all cursor-pointer active:scale-95 shadow-2xs"
                   >
                     <Sparkles className="h-3.5 w-3.5 text-[#006a61]" />
@@ -469,6 +475,7 @@ export function LearningWorkspace({
                     <span>Overview</span>
                   </button>
 
+                  {/* Previous conditional hid the full-width Quick Check tab when no timed quiz existed:
                   {activeQuiz && (
                     <button
                       type="button"
@@ -483,6 +490,19 @@ export function LearningWorkspace({
                       <span>Timed Quiz</span>
                     </button>
                   )}
+                  */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("quiz")}
+                    className={`my-learning__tab-quiz_01 inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                      activeTab === "quiz"
+                        ? "bg-[#2563eb] text-white shadow-xs"
+                        : "text-[#434655] hover:text-[#0b1c30] hover:bg-white"
+                    }`}
+                  >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                    <span>{activeQuiz ? "Timed Quiz" : "Quick Check"}</span>
+                  </button>
 
                   <button
                     type="button"
@@ -594,9 +614,10 @@ export function LearningWorkspace({
                               <span className="font-bold uppercase text-[10px] text-[#2563eb] bg-[#eff4ff] px-2 py-0.5 rounded">
                                 {mat.type}
                               </span>
-                              {mat.fileUrl.startsWith("http") && (
+                              {/* Previous: {mat.fileUrl.startsWith("http") && ( */}
+                              {mat.fileUrl && /^(https?:\/\/|\/(?!\/))/i.test(mat.fileUrl) && (
                                 <a
-                                  href={mat.fileUrl}
+                                  href={resolveMaterialUrl(mat.fileUrl)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 font-semibold text-[#2563eb] hover:underline"
@@ -708,7 +729,7 @@ export function LearningWorkspace({
               )}
             </main>
           </div>
-        )}
+        {/* )} */}
       </div>
     </div>
   );

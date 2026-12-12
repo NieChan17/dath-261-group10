@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Pause, Play, Maximize, FileText, ExternalLink, Video } from "lucide-react";
 import type { BackendLessonMaterial } from "@/lib/api/courses";
+import { resolveMaterialUrl } from "@/lib/api/materials";
 import { getUserInitials } from "@/lib/learner-adapters";
 
 export interface LecturePlayerProps {
@@ -83,9 +84,17 @@ export function LecturePlayer({
 
   if (hasLiveLesson) {
     const videoMaterial = materials?.find(({ type, fileUrl }) =>
+      Boolean(fileUrl) &&
       /^(https?:\/\/|\/(?!\/))/i.test(fileUrl) &&
       (type === "video" || /\.(mp4|webm|ogg|ogv|m3u8)(?:[?#]|$)/i.test(fileUrl)),
     );
+    const slideMaterial = materials?.find(({ type, fileUrl }) =>
+      Boolean(fileUrl) &&
+      /^(https?:\/\/|\/(?!\/))/i.test(fileUrl) &&
+      (type === "slides" || type === "slide" || /\.pdf(?:[?#]|$)/i.test(fileUrl)),
+    );
+    const resolvedVideoUrl = videoMaterial ? resolveMaterialUrl(videoMaterial.fileUrl) : "";
+    const resolvedSlideUrl = slideMaterial ? resolveMaterialUrl(slideMaterial.fileUrl) : "";
     const primaryMaterial = materials?.[0];
 
     return (
@@ -130,19 +139,38 @@ export function LecturePlayer({
           {videoMaterial ? (
             <div className="space-y-2">
               <LessonVideo
-                key={videoMaterial.fileUrl}
-                src={videoMaterial.fileUrl}
+                key={resolvedVideoUrl}
+                src={resolvedVideoUrl}
                 resumeSeconds={resumeSeconds}
                 onPositionChange={onPositionChange}
               />
               <a
-                href={videoMaterial.fileUrl}
+                href={resolvedVideoUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1d4ed8] shrink-0"
               >
                 <Video className="h-3.5 w-3.5" />
                 <span>Open in New Tab</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          ) : slideMaterial ? (
+            <div className="lecture-player__slides_01 space-y-2.5" data-component="SlideViewer">
+              <iframe
+                key={resolvedSlideUrl}
+                src={resolvedSlideUrl}
+                title={lessonTitle || "Lesson Slides"}
+                className="lecture-player__slide-frame_01 h-[560px] w-full rounded-xl border border-slate-700 bg-white"
+              />
+              <a
+                href={resolvedSlideUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="lecture-player__slide-link_01 inline-flex items-center gap-1.5 rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1d4ed8] shrink-0"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>Open Slides in New Tab</span>
                 <ExternalLink className="h-3 w-3" />
               </a>
             </div>

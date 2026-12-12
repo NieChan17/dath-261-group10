@@ -87,11 +87,24 @@ export function ChatDrawer({
             ],
           })),
         onDone: (done) => {
+          /* Old logic appended duplicate forum suggestion when rag-service REFUSAL already included one:
           if (done.suggest_forum) {
             updateMessage(replyId, (msg) => ({
               ...msg,
               content: `${msg.content}\n\nYou can also ask this question in the course discussion forum.`,
             }));
+          }
+          */
+          if (done.suggest_forum) {
+            updateMessage(replyId, (msg) => {
+              if (/discussion forum/i.test(msg.content)) {
+                return msg;
+              }
+              return {
+                ...msg,
+                content: `${msg.content}\n\nYou can also ask this question in the course discussion forum.`,
+              };
+            });
           }
         },
       });

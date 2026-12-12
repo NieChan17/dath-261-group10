@@ -54,6 +54,8 @@ services:
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
       AI_SERVICE_URL: http://rag-service:8000
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:?AI_INTERNAL_TOKEN must be set}
+      UPLOADS_DIR: /app/uploads
+      AI_FILE_BASE_DIR: /app/uploads
       RUN_MIGRATIONS_ON_BOOT: ${RUN_MIGRATIONS_ON_BOOT:-true}
       RUN_SEED_ON_BOOT: ${RUN_SEED_ON_BOOT:-false}
       DISABLE_DEMO_SEED: ${DISABLE_DEMO_SEED:-false}
@@ -90,13 +92,18 @@ services:
     environment:
       APP_ENV: production
       DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}
-      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:?AI_INTERNAL_TOKEN must be set}
+      # Fixed env var name expected by service/ai-service/app/config.py (was AI_INTERNAL_TOKEN)
+      INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:?AI_INTERNAL_TOKEN must be set}
+      FILE_ROOT: /app/uploads
       EMBED_MODEL: ${EMBED_MODEL:-BAAI/bge-m3}
       EMBED_DIM: ${EMBED_DIM:-1024}
       OOS_THRESHOLD: ${OOS_THRESHOLD:-0.55}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       LLM_MODEL: ${LLM_MODEL:-gemini-3.5-flash-lite}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - hf_models_prod:/models
+      - backend_uploads:/app/uploads:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -206,5 +213,6 @@ networks:
 volumes:
   postgres_prod_data:
   backend_uploads:
+  hf_models_prod:
   certbot_conf:
   certbot_www:
