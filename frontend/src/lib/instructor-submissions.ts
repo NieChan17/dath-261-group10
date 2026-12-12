@@ -21,7 +21,7 @@ export type AssignmentReview = SubmissionSummary & {
   rubricEvaluations?: RubricEvaluation[];
 };
 
-export interface RecordedQuizAnswer {
+interface QuizAnswerBreakdown {
   questionId: string;
   prompt: string;
   studentAnswer: string | number | boolean | Array<string | number | boolean> | null;
@@ -31,6 +31,8 @@ export interface RecordedQuizAnswer {
   maxPoints: number;
   explanation: string | null;
 }
+
+export type RecordedQuizAnswer = QuizAnswerBreakdown & { questionType?: string };
 
 export type LiveSubmission = AssignmentReview | (SubmissionSummary & {
   type: "quiz";
@@ -93,7 +95,7 @@ function getQuizSubmission(id: string) {
     score: number | null;
     submittedAt: string | null;
     summary?: { earnedPoints?: number; totalPoints?: number } | null;
-    breakdown: RecordedQuizAnswer[];
+    breakdown: QuizAnswerBreakdown[];
   } }>(`/v1/quizzes/submissions/${id}`);
 }
 
@@ -179,6 +181,7 @@ export async function loadSubmission(id: string, assignmentId?: string): Promise
     }
     const quiz = await getQuizDetail(data.quizId);
     const course = (quiz.data as typeof quiz.data & { course: SubmissionCourse }).course;
+    const questionTypes = new Map(quiz.data.questions?.map(({ id, questionType }) => [id, questionType]));
     const { earnedPoints, totalPoints } = data.summary ?? {};
     const recordedPoints = typeof earnedPoints === "number" && Number.isFinite(earnedPoints) &&
       typeof totalPoints === "number" && Number.isFinite(totalPoints)
@@ -193,7 +196,10 @@ export async function loadSubmission(id: string, assignmentId?: string): Promise
       submittedAt: data.submittedAt,
       attemptNumber: data.attemptNumber,
       grading: recordedGrade(data.status === "graded" ? data.score : null, null, null),
-      recordedAnswers: data.breakdown,
+      recordedAnswers: data.breakdown.map((answer) => ({
+        ...answer,
+        questionType: questionTypes.get(answer.questionId),
+      })),
       recordedPoints,
     };
   }

@@ -40,8 +40,7 @@ function RecordedQuizAnswers({ answers }: { answers: RecordedQuizAnswer[] }) {
     <CardContent>
       {answers.length ? <ol className="divide-y divide-border">
         {answers.map((answer) => {
-          // The API treats commas as separators when the recorded response is an array.
-          const answerKey = Array.isArray(answer.studentAnswer) && answer.correctAnswer !== null
+          const answerKey = answer.questionType === "multiple_answers" && answer.correctAnswer !== null
             ? answer.correctAnswer.split(",").map((option) => option.trim())
             : answer.correctAnswer;
           return <li key={answer.questionId} className="space-y-2 py-4 text-sm">

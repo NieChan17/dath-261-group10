@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { selectedOptionIndices } from "@/lib/instructor-quiz";
 import {
   MAX_IMPORT_FILE_BYTES,
   readQuestionImportFile,
@@ -21,6 +22,12 @@ interface QuestionImportProps {
 }
 
 const OPTION_LABELS = ["A", "B", "C", "D"] as const;
+const TYPE_LABELS = {
+  multiple_choice: "Single Answer",
+  single_choice: "Single Answer",
+  true_false: "True/False",
+  multiple_answers: "Multiple Answers",
+};
 
 export function QuestionImport({ onConfirm, defaultPoints }: QuestionImportProps) {
   const id = React.useId();
@@ -148,10 +155,13 @@ export function QuestionImport({ onConfirm, defaultPoints }: QuestionImportProps
               Download CSV Template
             </a>
             <p id={`${id}-columns`} className="question-import__columns_01 text-muted-foreground">
-              Required columns: Question, A, B, C, D, Correct. Correct must be A, B, C, or D.
-              {" "}Points is optional. Explanation is optional.
-              {" "}Choose a CSV or XLSX file up to 10 MiB.
+              Include Question and Correct. Type, Points, and Explanation are optional. Use CSV or XLSX up to 10 MiB.
             </p>
+            <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
+              <li><code>multiple_choice</code> or blank Type: fill A–D and enter one letter in Correct.</li>
+              <li><code>true_false</code>: leave A–D blank and enter True or False in Correct.</li>
+              <li><code>multiple_answers</code>: fill A–D and enter at least two different letters in Correct, separated by commas. In CSV, wrap the cell in quotes, for example <code>"A,C"</code>.</li>
+            </ul>
           </div>
           <fieldset aria-describedby={`${id}-notice ${id}-columns`} aria-busy={isReading}
             className="question-import__file-section_01 min-w-0 space-y-3 rounded-lg border border-border p-3 sm:p-4">
@@ -219,28 +229,33 @@ export function QuestionImport({ onConfirm, defaultPoints }: QuestionImportProps
                   <h4 id={`${id}-preview-title`} className="question-import__preview-title_01 font-display text-base font-bold">Question Import Preview</h4>
                   <p className="question-import__preview-help_01 text-xs text-muted-foreground">Review the questions in file order before confirming. Existing quiz questions are kept.</p>
                   <ol className="question-import__rows_01 max-h-96 space-y-2 overflow-y-auto rounded-lg border border-border p-3">
-                    {result.rows.map(({ row, question }, index) => (
-                      <li key={`${row}-${index}`} className="question-import__row_01">
-                        <details className="question-import__details_01 rounded-lg border border-border p-3">
-                          <summary className="question-import__summary_01 cursor-pointer break-words text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                            {index + 1}. {question.prompt} (Row {row})
-                          </summary>
-                          <div className="question-import__question_01 mt-3 space-y-3 text-sm">
-                            <p className="question-import__prompt_01 whitespace-pre-wrap break-words">{question.prompt}</p>
-                            <ol className="question-import__options_01 space-y-2">
-                              {question.options.map((option, optionIndex) => (
-                                <li key={optionIndex} className={cn("question-import__option_01 whitespace-pre-wrap break-words", question.correctOptionIndex === optionIndex && "font-semibold text-secondary")}>
-                                  {OPTION_LABELS[optionIndex]}. {option}
-                                </li>
-                              ))}
-                            </ol>
-                            <p className="question-import__correct_01">Correct: {question.correctOptionIndex === undefined ? "Not provided" : OPTION_LABELS[question.correctOptionIndex]}</p>
-                            <p className="question-import__points_01">Points: {question.points}</p>
-                            <p className="question-import__explanation_01 whitespace-pre-wrap break-words">Explanation: {question.explanation || "Not provided"}</p>
-                          </div>
-                        </details>
-                      </li>
-                    ))}
+                    {result.rows.map(({ row, question }, index) => {
+                      const selected = selectedOptionIndices(question);
+                      const type = question.questionType ?? "multiple_choice";
+                      const correct = selected.map((index) => type === "true_false" ? question.options[index] : OPTION_LABELS[index]);
+                      return (
+                        <li key={`${row}-${index}`} className="question-import__row_01">
+                          <details className="question-import__details_01 rounded-lg border border-border p-3">
+                            <summary className="question-import__summary_01 cursor-pointer break-words text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                              {index + 1}. {question.prompt} (Row {row})
+                            </summary>
+                            <div className="question-import__question_01 mt-3 space-y-3 text-sm">
+                              <p>{TYPE_LABELS[type]}</p>
+                              <ol className="question-import__options_01 space-y-2">
+                                {question.options.map((option, optionIndex) => (
+                                  <li key={optionIndex} className={cn("question-import__option_01 whitespace-pre-wrap break-words", selected.includes(optionIndex) && "font-semibold text-secondary")}>
+                                    {OPTION_LABELS[optionIndex]}. {option}
+                                  </li>
+                                ))}
+                              </ol>
+                              <p className="question-import__correct_01">Correct: {correct.join(", ")}</p>
+                              <p className="question-import__points_01">Points: {question.points}</p>
+                              <p className="question-import__explanation_01 whitespace-pre-wrap break-words">Explanation: {question.explanation || "Not provided"}</p>
+                            </div>
+                          </details>
+                        </li>
+                      );
+                    })}
                   </ol>
                 </section>
               )}
@@ -250,8 +265,7 @@ export function QuestionImport({ onConfirm, defaultPoints }: QuestionImportProps
             <Button type="button" disabled={!canConfirm} onClick={() => {
               if (!canConfirm || !result || confirmedRef.current) return;
               confirmedRef.current = true;
-              const questions = result.rows.map(({ question }): ImportedQuestion => ({ ...question, options: [...question.options] }));
-              onConfirm(questions);
+              onConfirm(result.rows.map(({ question }) => question));
               closeImport(false);
             }} className="question-import__confirm_01">Confirm Import</Button>
             <Button type="button" variant="outline" onClick={() => closeImport()} className="question-import__cancel_01">Cancel Import</Button>

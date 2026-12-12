@@ -41,7 +41,7 @@ export function createQuestionDraft(): QuestionDraft {
   };
 }
 
-export function selectedOptionIndices(question: QuestionDraft): number[] {
+export function selectedOptionIndices(question: Pick<QuestionDraft, "questionType" | "correctOptionIndex" | "correctOptionIndices">): number[] {
   if (question.questionType === "multiple_answers") return question.correctOptionIndices ?? [];
   return question.correctOptionIndex === undefined ? [] : [question.correctOptionIndex];
 }
@@ -164,6 +164,36 @@ function localDateTime(value: string): number | undefined {
   return date.getTime();
 }
 
+export function validateQuestionDraft(question: Omit<QuestionDraft, "id">): QuizErrors {
+  const errors: QuizErrors = {};
+  if (!question.prompt.trim()) errors.prompt = "Enter a question.";
+  const optionCount = question.questionType === "true_false" ? 2 : 4;
+  if (question.options.length !== optionCount) errors.options = question.questionType === "true_false"
+    ? "True/false questions must have exactly two answer options."
+    : "Other questions must have exactly four answer options.";
+  const optionValues = question.options.map((option) => option.trim().toLowerCase());
+  if (optionValues.every(Boolean) && new Set(optionValues).size !== optionValues.length) {
+    errors.correct = "Use distinct answer options.";
+  }
+  for (let index = 0; index < optionCount; index += 1) {
+    if (!optionValues[index]) errors[`options-${index}`] = "Enter an answer option.";
+  }
+  const selected = selectedOptionIndices(question);
+  const validSelection = selected.every((index) => Number.isInteger(index) && index >= 0 && index < optionCount);
+  const distinct = new Set(selected).size;
+  if (question.questionType === "multiple_answers") {
+    if (!validSelection || distinct < 2 || distinct !== selected.length) {
+      errors.correct = "Choose at least two correct answers.";
+    } else if (selected.some((index) => question.options[index]?.includes(","))) {
+      errors.correct = "Remove commas from the selected answers.";
+    }
+  } else if (!validSelection || selected.length !== 1) {
+    errors.correct = "Choose one correct answer.";
+  }
+  if (!validPoints(question.points)) errors.points = "Enter a value from 0 to 999999.99 with up to two decimal places.";
+  return errors;
+}
+
 export function validateQuizDraft(draft: InstructorQuizDraft): QuizErrors {
   const errors: QuizErrors = {};
   const settings = draft.settings;
@@ -182,31 +212,9 @@ export function validateQuizDraft(draft: InstructorQuizDraft): QuizErrors {
   if (from !== undefined && until !== undefined && until <= from) errors["quiz-available-until"] = "The end must be after the start.";
   if (!draft.questions.length) errors["quiz-questions"] = "Add at least one question.";
   for (const question of draft.questions) {
-    if (!question.prompt.trim()) errors[`${question.id}-prompt`] = "Enter a question.";
-    const optionCount = question.questionType === "true_false" ? 2 : 4;
-    if (question.options.length !== optionCount) errors["quiz-questions"] = question.questionType === "true_false"
-      ? "True/false questions must have exactly two answer options."
-      : "Other questions must have exactly four answer options.";
-    if (question.options.every((option) => option.trim()) &&
-      new Set(question.options.map((option) => option.trim().toLowerCase())).size !== question.options.length) {
-      errors[`${question.id}-correct`] = "Use distinct answer options.";
+    for (const [field, message] of Object.entries(validateQuestionDraft(question))) {
+      errors[field === "options" ? "quiz-questions" : `${question.id}-${field}`] = message;
     }
-    for (let index = 0; index < optionCount; index += 1) {
-      if (!question.options[index]?.trim()) errors[`${question.id}-options-${index}`] = "Enter an answer option.";
-    }
-    const selected = selectedOptionIndices(question);
-    const correctId = `${question.id}-correct`;
-    const validSelection = selected.every((index) => Number.isInteger(index) && index >= 0 && index < optionCount);
-    if (question.questionType === "multiple_answers") {
-      if (!validSelection || new Set(selected).size < 2 || new Set(selected).size !== selected.length) {
-        errors[correctId] = "Choose at least two correct answers.";
-      } else if (selected.some((index) => question.options[index]?.includes(","))) {
-        errors[correctId] = "Remove commas from the selected answers.";
-      }
-    } else if (!validSelection || selected.length !== 1) {
-      errors[correctId] = "Choose one correct answer.";
-    }
-    if (!validPoints(question.points)) errors[`${question.id}-points`] = "Enter a value from 0 to 999999.99 with up to two decimal places.";
   }
   return errors;
 }

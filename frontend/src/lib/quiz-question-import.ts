@@ -1,4 +1,4 @@
-import { validPoints, type QuestionDraft } from "@/lib/instructor-quiz";
+import { selectedOptionIndices, validateQuestionDraft, type QuestionDraft } from "@/lib/instructor-quiz";
 
 export type ImportedQuestion = Omit<QuestionDraft, "id">;
 export interface ImportError { row: number; column?: string; message: string }
@@ -12,8 +12,13 @@ export interface ImportResult {
 }
 
 export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
-const REQUIRED_COLUMNS = ["question", "a", "b", "c", "d", "correct"];
-const OPTIONAL_COLUMNS = ["points", "explanation"];
+const REQUIRED_COLUMNS = ["question", "correct"];
+const OPTION_COLUMNS = ["a", "b", "c", "d"];
+const OPTIONAL_COLUMNS = [...OPTION_COLUMNS, "type", "points", "explanation"];
+const FIELD_COLUMNS: Record<string, string> = {
+  prompt: "Question", correct: "Correct", points: "Points", options: "A–D",
+  "options-0": "A", "options-1": "B", "options-2": "C", "options-3": "D",
+};
 const isBlank = (value: unknown) => value === null || value === undefined || (typeof value === "string" && !value.trim());
 const isBlankRow = (row: unknown[]) => row.every(isBlank);
 
@@ -94,35 +99,62 @@ export function validateQuestionImportSheet(sheet: ImportSheet, defaultPoints = 
     if (isBlankRow(source)) continue;
     questionCount += 1;
     const row = index + 1;
-    const invalidCells = new Set<number>();
+    const invalidColumns = new Set<string>();
+    const declaredType = textCell(source[columns.get("type") ?? -1])?.trim().toLowerCase();
     const cells = source.map((cell, cellIndex) => {
-      const value = textCell(cell);
+      const header = headers[cellIndex];
+      const value = header === "correct" && declaredType === "true_false" && typeof cell === "boolean"
+        ? String(cell) : textCell(cell);
       if (value === undefined) {
-        invalidCells.add(cellIndex);
-        errors.push({ row, column: headers[cellIndex] || columnLetter(cellIndex), message: "Use text or a finite number. Dates, booleans, and objects are not supported." });
+        invalidColumns.add(header);
+        errors.push({ row, column: header || columnLetter(cellIndex), message: "Use text or a finite number in this column." });
       } else if (!isBlank(cell) && !headers[cellIndex]) {
         errors.push({ row, column: columnLetter(cellIndex), message: "Unexpected value in a column without a header." });
       }
       return value ?? "";
     });
     const value = (header: string) => cells[columns.get(header) ?? -1] ?? "";
-    for (const header of REQUIRED_COLUMNS) {
-      const columnIndex = columns.get(header);
-      if (columnIndex !== undefined && !invalidCells.has(columnIndex) && !value(header).trim()) {
-        errors.push({ row, column: header === "question" ? "Question" : header.toUpperCase(), message: "Enter a nonempty value." });
-      }
+    if (invalidColumns.has("type")) continue;
+    const type = value("type").trim().toLowerCase();
+    if (type !== "" && type !== "multiple_choice" && type !== "true_false" && type !== "multiple_answers") {
+      errors.push({ row, column: "Type", message: "Use multiple_choice, true_false, or multiple_answers." });
+      continue;
     }
+
     const answer = value("correct").trim().toUpperCase();
-    if (answer && !/^[A-D]$/.test(answer)) errors.push({ row, column: "Correct", message: "Use exactly one letter: A, B, C, or D." });
-    const points = value("points").trim() ? value("points") : defaultPoints;
-    if (!validPoints(points)) errors.push({ row, column: "Points", message: "Use 0 to 999999.99 points with up to two decimal places." });
-    rows.push({ row, question: {
+    const letters = answer.split(",").map((letter) => letter.trim());
+    const options = type === "true_false" ? ["True", "False"] : OPTION_COLUMNS.map(value);
+    const question: ImportedQuestion = {
       prompt: value("question"),
-      options: [value("a"), value("b"), value("c"), value("d")],
-      correctOptionIndex: answer.length === 1 ? "ABCD".indexOf(answer) : -1,
-      points,
+      options,
+      questionType: type || undefined,
+      points: value("points").trim() ? value("points") : defaultPoints,
       explanation: value("explanation"),
-    } });
+    };
+
+    let answerFormatError = "";
+    if (type === "multiple_answers") {
+      if (letters.some((letter) => !/^[A-D]$/.test(letter))) {
+        answerFormatError = "Use comma-separated letters A–D, for example A,C.";
+      } else {
+        question.correctOptionIndices = letters.map((letter) => "ABCD".indexOf(letter));
+      }
+    } else if (type === "true_false") {
+      if (answer === "TRUE" || answer === "FALSE") question.correctOptionIndex = answer === "TRUE" ? 0 : 1;
+      else answerFormatError = "Use True or False.";
+    } else if (/^[A-D]$/.test(answer)) {
+      question.correctOptionIndex = "ABCD".indexOf(answer);
+    } else {
+      answerFormatError = "Use exactly one letter: A, B, C, or D.";
+    }
+
+    const issues = validateQuestionDraft(question);
+    if (answerFormatError) issues.correct = answerFormatError;
+    for (const [field, message] of Object.entries(issues)) {
+      const column = FIELD_COLUMNS[field];
+      if (!invalidColumns.has(column.toLowerCase())) errors.push({ row, column, message });
+    }
+    rows.push({ row, question });
   }
   if (!questionCount) errors.push({ row: headerIndex + 1, message: "No question rows were found below the header." });
   return { rows: errors.length ? [] : rows, errors, questionCount, blankRowCount };
@@ -130,21 +162,17 @@ export function validateQuestionImportSheet(sheet: ImportSheet, defaultPoints = 
 
 export function isUntouchedQuestionPlaceholder(question: QuestionDraft): boolean {
   return question.prompt === "" && question.options.length === 4 && question.options.every((option) => option === "") &&
-    question.correctOptionIndex === undefined && question.points === "1" && (question.explanation === "" || question.explanation === undefined);
-}
-
-function isValidImportedQuestion(question: ImportedQuestion): boolean {
-  return typeof question.prompt === "string" && Boolean(question.prompt.trim()) &&
-    Array.isArray(question.options) && question.options.length === 4 && question.options.every((option) => typeof option === "string" && Boolean(option.trim())) &&
-    typeof question.correctOptionIndex === "number" && Number.isInteger(question.correctOptionIndex) && question.correctOptionIndex >= 0 && question.correctOptionIndex <= 3 &&
-    typeof question.points === "string" && validPoints(question.points) &&
-    (question.explanation === undefined || typeof question.explanation === "string");
+    !selectedOptionIndices(question).length && question.points === "1" && (question.explanation === "" || question.explanation === undefined);
 }
 
 export function appendImportedQuestions(existing: QuestionDraft[], incoming: ImportedQuestion[], replacePlaceholder: boolean): QuestionDraft[] {
-  if (!incoming.every(isValidImportedQuestion)) throw new Error("Imported questions are invalid. Review and validate the complete import first.");
+  if (incoming.some((question) => Object.keys(validateQuestionDraft(question)).length)) {
+    throw new Error("Imported questions are invalid. Review and validate the complete import first.");
+  }
   if (!incoming.length) return existing;
-  const imported = incoming.map((question): QuestionDraft => ({ ...question, id: crypto.randomUUID(), options: [...question.options] }));
+  const imported = incoming.map((question): QuestionDraft => ({
+    ...question, id: crypto.randomUUID(), options: [...question.options], correctOptionIndices: question.correctOptionIndices?.slice(),
+  }));
   const base = replacePlaceholder && existing.length === 1 && isUntouchedQuestionPlaceholder(existing[0]) ? [] : existing;
   return [...base, ...imported];
 }

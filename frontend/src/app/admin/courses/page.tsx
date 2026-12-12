@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { getCourseById, type BackendCourseDetail, type BackendCourseSummary } from "@/lib/api/courses";
 import { setCoursePublication } from "@/lib/api/instructor-courses";
 import { getCourseStudents } from "@/lib/api/enrollments";
-import { enrollmentCompletionRate, getPublishedCoursePage, type PublishedCoursePage } from "../course-data";
+import { enrollmentCompletionRate, getPublishedCoursePage, getPublishedCourses, type PublishedCoursePage } from "../course-data";
 
 function CourseDetails({ summary, onClose, onSaved }: {
   summary: BackendCourseSummary;
@@ -81,6 +81,9 @@ function CourseDetails({ summary, onClose, onSaved }: {
 export default function AdminCoursesPage() {
   const [search, setSearch] = React.useState("");
   const [publication, setPublication] = React.useState("");
+  const [instructorId, setInstructorId] = React.useState("");
+  const [instructors, setInstructors] = React.useState<Pick<BackendCourseSummary["instructor"], "id" | "fullName">[]>();
+  const [instructorsError, setInstructorsError] = React.useState(false);
   const [page, setPage] = React.useState(1);
   const [selected, setSelected] = React.useState<BackendCourseSummary>();
   const [result, setResult] = React.useState<PublishedCoursePage>();
@@ -89,11 +92,23 @@ export default function AdminCoursesPage() {
 
   React.useEffect(() => {
     let active = true;
+    getPublishedCourses().then((courses) => {
+      if (!active) return;
+      const byId = new Map(courses.filter((course) => course.isPublished).map(({ instructor }) => [instructor.id, instructor]));
+      setInstructors(Array.from(byId.values()).sort((a, b) => a.fullName.localeCompare(b.fullName)));
+    }).catch(() => {
+      if (active) setInstructorsError(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
     setResult(undefined);
     setError("");
     if (publication === "draft") return;
     const timer = setTimeout(() => {
-      getPublishedCoursePage({ search, page })
+      getPublishedCoursePage({ search, page, isPublished: true, instructorId: instructorId || undefined })
         .then((response) => {
           if (!active) return;
           const lastPage = Math.max(1, response.meta.totalPages);
@@ -103,15 +118,15 @@ export default function AdminCoursesPage() {
         .catch((err: Error) => { if (active) setError(err.message); });
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [search, publication, page, retry]);
+  }, [search, publication, instructorId, page, retry]);
 
-  const clear = () => { setSearch(""); setPublication(""); setPage(1); };
+  const clear = () => { setSearch(""); setPublication(""); setInstructorId(""); setPage(1); };
   return (
     <div data-component="AdminCoursesPage" className="admin-courses__container_01 space-y-6">
       <AdminHeading title="Courses" description="Inspect published courses, instructors and active enrollments." />
       <p className="text-sm text-muted-foreground">The course API only lists published courses. Drafts disappear from this list after you move them to draft.</p>
-      <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
-        <div className="space-y-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_220px_220px]">
+        <div className="space-y-2 sm:col-span-2 lg:col-span-1">
           <label htmlFor="course-search" className="text-sm font-medium">Search Courses</label>
           <Input id="course-search" placeholder="Title, code or description" maxLength={120} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         </div>
@@ -122,6 +137,18 @@ export default function AdminCoursesPage() {
             <option value="published">Published</option>
             <option value="draft">Draft</option>
           </select>
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="instructor-filter" className="text-sm font-medium">Instructor</label>
+          <select id="instructor-filter" className={controlClass} value={instructorId} disabled={!instructors}
+            aria-describedby={instructorsError ? "instructor-filter-error" : undefined}
+            onChange={(e) => { setInstructorId(e.target.value); setPage(1); }}>
+            <option value="">All instructors</option>
+            {instructors?.map(({ id, fullName }) => <option key={id} value={id}>{fullName}</option>)}
+          </select>
+          {instructorsError
+            ? <p id="instructor-filter-error" role="alert" className="text-sm text-destructive">Could not load instructors.</p>
+            : !instructors && <p role="status" className="text-sm text-muted-foreground">Loading instructors…</p>}
         </div>
       </div>
       {publication === "draft" ? <p role="status" className="rounded-lg border border-border p-4">Drafts are unavailable until the backend provides an authenticated course list.</p> : <AdminTable caption="Courses" columns={["Course", "Instructor", "Publication", "Active Enrollments", "Actions"]}>
