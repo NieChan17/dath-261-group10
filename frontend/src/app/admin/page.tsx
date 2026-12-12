@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AdminHeading, Metric, percent } from "@/components/admin/admin-ui";
+import { useEffect, useRef, useState } from "react";
+import { AdminHeading, Metric, Pagination, percent } from "@/components/admin/admin-ui";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { getCourseById, type BackendCourseSummary } from "@/lib/api/courses";
 import { getCourseStudents } from "@/lib/api/enrollments";
 import { getAllReports } from "@/lib/api/reports";
@@ -25,22 +26,155 @@ async function getUserRoleCounts(first: Awaited<ReturnType<typeof getUsers>>) {
   return counts;
 }
 
-async function loadEnrollments(courses: BackendCourseSummary[]) {
-  const byCourse: Array<{ course: BackendCourseSummary; rows: CourseStudentEnrollment[] }> = [];
-  for (let offset = 0; offset < courses.length; offset += 5) {
-    const group = await Promise.all(courses.slice(offset, offset + 5).map(async (course) => ({
-      course,
-      rows: (await getCourseStudents(course.id)).data,
-    })));
-    byCourse.push(...group);
+type EnrollmentSnapshot = {
+  courses: BackendCourseSummary[];
+  byCourseId: Map<string, CourseStudentEnrollment[]>;
+};
+
+const COMPLETION_PAGE_SIZE = 6;
+const COMPLETION_TICKS = [0, 25, 50, 75, 100];
+
+async function loadEnrollments(courses: BackendCourseSummary[], previous?: EnrollmentSnapshot): Promise<EnrollmentSnapshot> {
+  const byCourseId = new Map<string, CourseStudentEnrollment[]>();
+  const missing = courses.filter(({ id }) => {
+    const rows = previous?.byCourseId.get(id);
+    if (!rows) return true;
+    byCourseId.set(id, rows);
+    return false;
+  });
+  for (let offset = 0; offset < missing.length; offset += 5) {
+    await Promise.allSettled(missing.slice(offset, offset + 5).map(async ({ id }) => {
+      const { success, data } = await getCourseStudents(id);
+      if (success === true && Array.isArray(data)) byCourseId.set(id, data);
+    }));
   }
-  return byCourse;
+  return { courses, byCourseId };
 }
 
-function formatCourseCompletion(rows: readonly CourseStudentEnrollment[]) {
+function courseCompletion(rows: readonly CourseStudentEnrollment[] | undefined) {
+  if (!rows) return { rate: null, label: "Unavailable", counts: null };
+  const counts = { completed: 0, eligible: 0 };
+  for (const { status } of rows) {
+    if (status === "completed") counts.completed++;
+    if (status === "active" || status === "completed") counts.eligible++;
+  }
   const rate = enrollmentCompletionRate(rows);
-  if (rate === 0 && rows.some(({ status }) => status === "completed")) return "<0.1%";
-  return percent(rate);
+  return { rate, label: rate === 0 && counts.completed > 0 ? "<0.1%" : percent(rate), counts };
+}
+
+function CompletionByCourse({ enrollments, missing }: { enrollments?: EnrollmentSnapshot; missing: string }) {
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState<string>();
+  const selectedColumn = useRef<HTMLButtonElement>(null);
+  const courses = enrollments?.courses;
+  const total = courses?.length ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / COMPLETION_PAGE_SIZE));
+  const selectedIndex = courses?.findIndex(({ id }) => id === selectedId) ?? -1;
+  const currentPage = selectedIndex >= 0 ? Math.floor(selectedIndex / COMPLETION_PAGE_SIZE) + 1 : Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * COMPLETION_PAGE_SIZE;
+  const visible = courses?.slice(pageStart, pageStart + COMPLETION_PAGE_SIZE) ?? [];
+  const selected = selectedIndex >= 0 ? courses?.[selectedIndex] : undefined;
+  const selection = selected && courseCompletion(enrollments?.byCourseId.get(selected.id));
+  const query = search.trim().toLowerCase();
+  const matches = query && courses ? courses.filter((course) =>
+    course.code.toLowerCase().includes(query) || course.title.toLowerCase().includes(query)) : [];
+
+  useEffect(() => {
+    if (selectedIndex < 0) return;
+    selectedColumn.current?.focus({ preventScroll: true });
+    selectedColumn.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedId, selectedIndex]);
+
+  function selectCourse(id: string) {
+    setSelectedId(id);
+    setSearch("");
+  }
+
+  return (
+    <Card className="min-w-0" aria-labelledby="completion-by-course">
+      <CardHeader><CardTitle id="completion-by-course">Completion by Course</CardTitle></CardHeader>
+      <CardContent className="space-y-5">
+        <div className="space-y-2">
+          <label htmlFor="completion-course-search" className="text-sm font-medium">Find a course</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input id="completion-course-search" type="search" placeholder="Search by title or code"
+              className="w-full sm:max-w-sm" value={search} onChange={(event) => setSearch(event.target.value)} disabled={!total} />
+            {selected && <Button variant="outline" onClick={() => { setSearch(""); setSelectedId(undefined); setPage(1); }}>All courses</Button>}
+          </div>
+          {query && (matches.length ? (
+            <ul aria-label="Matching courses" className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-border p-1">
+              {matches.map((course) => (
+                <li key={course.id}>
+                  <Button variant="ghost" onClick={() => selectCourse(course.id)} className="h-auto w-full flex-col items-start gap-1 whitespace-normal text-left">
+                    <span className="whitespace-nowrap font-mono text-xs">{course.code}</span>
+                    <span className="min-w-0 max-w-full break-words">{course.title}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : <p role="status" className="text-sm text-muted-foreground">No matching courses.</p>)}
+        </div>
+        {selected && selection && (
+          <div role="status" className="space-y-1 rounded-lg border border-primary/30 bg-muted/40 p-3 text-sm">
+            <p className="break-words font-semibold">{selected.title} <span className="font-mono text-xs text-muted-foreground">({selected.code})</span></p>
+            <p className="tabular-nums">
+              <strong>{selection.label}</strong>
+              {selection.counts ? ` · ${selection.counts.completed} of ${selection.counts.eligible} eligible enrollments completed` : " · Enrollment counts unavailable"}
+            </p>
+          </div>
+        )}
+        {visible.length ? (
+          <>
+            <div className="overflow-x-auto pb-2 scroll-pl-11">
+              <div className="grid min-w-[25rem] grid-cols-[2.75rem_minmax(0,1fr)] pt-6">
+                <div className="sticky left-0 z-10 h-44 bg-card text-xs tabular-nums text-muted-foreground sm:h-56" aria-hidden="true">
+                  {COMPLETION_TICKS.map((tick) => (
+                    <span key={tick} className="absolute right-2 translate-y-1/2" style={{ bottom: `${tick}%` }}>{tick}%</span>
+                  ))}
+                </div>
+                <div className="relative">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-44 border-l border-border sm:h-56">
+                    {COMPLETION_TICKS.map((tick) => (
+                      <div key={tick} className="absolute inset-x-0 border-t border-border" style={{ bottom: `${tick}%` }} />
+                    ))}
+                  </div>
+                  <ul aria-label="Course completion chart, scale 0 to 100 percent" className="relative grid gap-1"
+                    style={{ gridTemplateColumns: `repeat(${visible.length}, minmax(0, 1fr))` }}>
+                    {visible.map((course) => {
+                      const { rate, label } = courseCompletion(enrollments?.byCourseId.get(course.id));
+                      const highlighted = course.id === selectedId;
+                      return (
+                        <li key={course.id} className="min-w-0">
+                          <button type="button" ref={highlighted ? selectedColumn : undefined}
+                            aria-label={`${course.code} · ${course.title} · ${label}`} aria-pressed={highlighted}
+                            title={course.title} onClick={() => selectCourse(course.id)}
+                            className={`group relative isolate block w-full rounded-md text-center focus-visible:outline-none ${highlighted ? "" : "hover:bg-muted/50"}`}>
+                            <span aria-hidden="true" data-completion-frame
+                              className={`pointer-events-none absolute inset-x-1.5 inset-y-0 -z-10 rounded-md group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-ring ${highlighted ? "border border-primary bg-primary/10" : ""}`} />
+                            <span aria-hidden="true" className="relative block h-44 sm:h-56">
+                              {rate !== null && rate > 0 && (
+                                <span data-completion-bar className={`absolute bottom-0 left-1/2 w-1/2 max-w-14 -translate-x-1/2 rounded-t-md bg-primary ${highlighted ? "" : "opacity-80"}`}
+                                  style={{ height: `${rate}%` }} />
+                              )}
+                              <span data-completion-label className="absolute inset-x-0 mb-1 break-words px-0.5 text-xs font-medium tabular-nums"
+                                style={{ bottom: `${rate ?? 0}%` }}>{label}</span>
+                            </span>
+                            <span className="block break-all px-1 pb-2 pt-3 font-mono text-xs font-medium" aria-hidden="true">{course.code}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <Pagination page={currentPage} total={total} totalPages={totalPages} onPage={(next) => { setSelectedId(undefined); setPage(next); }} />
+          </>
+        ) : <p role="status">{enrollments ? "No courses found." : missing}</p>}
+      </CardContent>
+    </Card>
+  );
 }
 
 async function loadGradedQuizAttempts(courses: BackendCourseSummary[]) {
@@ -69,19 +203,30 @@ export default function AdminOverviewPage() {
   const [users, setUsers] = useState<number>();
   const [userRoles, setUserRoles] = useState<Awaited<ReturnType<typeof getUserRoleCounts>>>();
   const [publishedCourses, setPublishedCourses] = useState<number>();
-  const [enrollments, setEnrollments] = useState<Awaited<ReturnType<typeof loadEnrollments>>>();
+  const [enrollments, setEnrollments] = useState<EnrollmentSnapshot>();
   const [reports, setReports] = useState<number>();
   const [quizAttempts, setQuizAttempts] = useState<number>();
   const [errors, setErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
+  const enrollmentRequest = useRef<{
+    revision: number;
+    catalog: Promise<BackendCourseSummary[]>;
+    result: Promise<EnrollmentSnapshot>;
+  }>();
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setErrors([]);
     const recordError = (label: string) => { if (active) setErrors((previous) => [...previous, label]); };
-    const catalog = getPublishedCourses();
+    if (enrollmentRequest.current?.revision !== retry) {
+      const previous = enrollmentRequest.current?.result.catch(() => undefined);
+      const catalog = getPublishedCourses().then((courses) => courses.filter(({ isPublished }) => isPublished));
+      const result = catalog.then(async (courses) => loadEnrollments(courses, await previous));
+      enrollmentRequest.current = { revision: retry, catalog, result };
+    }
+    const { catalog, result: enrollmentResult } = enrollmentRequest.current;
     Promise.allSettled([
       getUsers({ page: 1, limit: 100, search: "" }).then(async (result) => {
         if (active) setUsers(result.meta.total);
@@ -91,8 +236,9 @@ export default function AdminOverviewPage() {
       getPublishedCoursePage({ limit: 1 }).then(({ meta }) => {
         if (active) setPublishedCourses(meta.total);
       }).catch(() => recordError("published course totals")),
-      catalog.then(loadEnrollments).then((value) => {
+      enrollmentResult.then((value) => {
         if (active) setEnrollments(value);
+        if (value.courses.some(({ id }) => !value.byCourseId.has(id))) recordError("enrollments");
       }).catch(() => recordError("enrollments")),
       catalog.then(loadGradedQuizAttempts).then((value) => {
         if (active) setQuizAttempts(value);
@@ -105,7 +251,9 @@ export default function AdminOverviewPage() {
     return () => { active = false; };
   }, [retry]);
 
-  const rows = enrollments?.flatMap((group) => group.rows);
+  const rows = enrollments?.courses.every(({ id }) => enrollments.byCourseId.has(id))
+    ? Array.from(enrollments.byCourseId.values()).flat()
+    : undefined;
   const months = new Map<string, number>();
   rows?.forEach(({ enrolledAt }) => {
     const key = monthKey.format(new Date(enrolledAt));
@@ -171,19 +319,7 @@ export default function AdminOverviewPage() {
           </CardContent>
         </Card>
       </div>
-      <Card>
-        <CardHeader><CardTitle>Completion by Course</CardTitle></CardHeader>
-        <CardContent>
-          {enrollments?.length ? <ul className="divide-y divide-border">
-            {enrollments.map(({ course, rows: courseRows }) => (
-              <li key={course.id} className="flex justify-between gap-4 py-3 text-sm">
-                <span><span className="mr-2 font-mono text-xs text-muted-foreground">{course.code}</span>{course.title}</span>
-                <span className="tabular-nums">{formatCourseCompletion(courseRows)}</span>
-              </li>
-            ))}
-          </ul> : <p>{enrollments ? "No courses found." : missing}</p>}
-        </CardContent>
-      </Card>
+      <CompletionByCourse enrollments={enrollments} missing={missing} />
     </div>
   );
 }

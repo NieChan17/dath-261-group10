@@ -8,7 +8,6 @@ import {
   LayoutDashboard,
   Users,
   BookOpen,
-  ScrollText,
   Flag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,7 +32,6 @@ const navigation = [
   { label: "Overview", href: ROUTES.ADMIN.OVERVIEW, icon: LayoutDashboard },
   { label: "Users", href: ROUTES.ADMIN.USERS, icon: Users },
   { label: "Courses", href: ROUTES.ADMIN.COURSES, icon: BookOpen },
-  { label: "Audit Logs", href: ROUTES.ADMIN.LOGS, icon: ScrollText },
   { label: "Content Reports", href: ROUTES.ADMIN.REPORTS, icon: Flag },
 ];
 */
@@ -51,6 +49,13 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
   }, [pathname]);
   return (
     <Context.Provider value={{ state, dispatch, announce: setMessage }}>
+      {/* The shared header and mobile layout also expose this tab in the Admin workspace. */}
+      <style>{`
+        body:has([data-component="AdminDemoProvider"]) header a[href="${ROUTES.ADMIN.LOGS}"],
+        [data-component="AdminLayout"] a[href="${ROUTES.ADMIN.LOGS}"] {
+          display: none;
+        }
+      `}</style>
       <div
         data-component="AdminDemoProvider"
         className="admin-demo__container_01 space-y-6"
