@@ -27,25 +27,29 @@ import type { NotificationItem } from "@/types/notification";
 
 export interface NotificationBellProps {
   isAuthenticated?: boolean;
+  allowDemoFallback?: boolean;
 }
 
 /** Header notification bell with live M5 API sync and offline demo fallback. */
-export function NotificationBell({ isAuthenticated = false }: NotificationBellProps) {
+export function NotificationBell({ isAuthenticated = false, allowDemoFallback = true }: NotificationBellProps) {
   const router = useRouter();
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const latestListRequest = React.useRef(0);
 
   const [isOpen, setIsOpen] = React.useState(false);
   const [filter, setFilter] = React.useState<"all" | "unread">("all");
-  const [dataSource, setDataSource] = React.useState<"api" | "demo">("demo");
-  const [items, setItems] = React.useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
+  const [dataSource, setDataSource] = React.useState<"api" | "demo" | null>(allowDemoFallback ? "demo" : null);
+  const [items, setItems] = React.useState<NotificationItem[]>(allowDemoFallback ? DEMO_NOTIFICATIONS : []);
   const [unreadCount, setUnreadCount] = React.useState<number>(
-    DEMO_NOTIFICATIONS.filter((n) => !n.isRead).length,
+    allowDemoFallback ? DEMO_NOTIFICATIONS.filter((n) => !n.isRead).length : 0,
   );
   const [isLoading, setIsLoading] = React.useState(false);
+  const [listError, setListError] = React.useState(false);
   const [statusNote, setStatusNote] = React.useState<string | null>(null);
 
   const loadUnreadCount = React.useCallback(async () => {
     if (!isAuthenticated) {
+      if (!allowDemoFallback) return;
       setDataSource("demo");
       setItems(DEMO_NOTIFICATIONS);
       setUnreadCount(DEMO_NOTIFICATIONS.filter((n) => !n.isRead).length);
@@ -54,23 +58,30 @@ export function NotificationBell({ isAuthenticated = false }: NotificationBellPr
 
     try {
       const res = await getUnreadNotificationsCount();
-      setDataSource("api");
+      if (!allowDemoFallback && (!res.success || !Number.isInteger(res.unreadCount) || res.unreadCount < 0)) {
+        return;
+      }
+      if (allowDemoFallback) setDataSource("api");
       setUnreadCount(res.unreadCount ?? 0);
     } catch {
+      if (!allowDemoFallback) return;
       setDataSource("demo");
       setItems(DEMO_NOTIFICATIONS);
       setUnreadCount(DEMO_NOTIFICATIONS.filter((n) => !n.isRead).length);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, allowDemoFallback]);
 
   const loadNotifications = React.useCallback(
     async (unreadOnly: boolean) => {
       if (!isAuthenticated) {
-        setDataSource("demo");
+        if (allowDemoFallback) setDataSource("demo");
         return;
       }
 
+      const request = ++latestListRequest.current;
+      const isCurrent = () => allowDemoFallback || request === latestListRequest.current;
       setIsLoading(true);
+      setListError(false);
       setStatusNote(null);
       try {
         const res = await getMyNotifications({
@@ -78,17 +89,28 @@ export function NotificationBell({ isAuthenticated = false }: NotificationBellPr
           limit: 15,
           unreadOnly,
         });
+        if (!isCurrent()) return;
+        if (!allowDemoFallback && !Array.isArray(res.data)) {
+          throw new Error("Invalid notifications list");
+        }
         setDataSource("api");
         setItems(Array.isArray(res.data) ? res.data : []);
         setUnreadCount(res.meta?.unreadCount ?? 0);
       } catch {
-        setDataSource("demo");
-        setStatusNote("Offline preview mode");
+        if (!isCurrent()) return;
+        if (allowDemoFallback) {
+          setDataSource("demo");
+          setStatusNote("Offline preview mode");
+        } else {
+          setDataSource(null);
+          setItems([]);
+          setListError(true);
+        }
       } finally {
-        setIsLoading(false);
+        if (isCurrent()) setIsLoading(false);
       }
     },
-    [isAuthenticated],
+    [isAuthenticated, allowDemoFallback],
   );
 
   React.useEffect(() => {
@@ -232,7 +254,7 @@ export function NotificationBell({ isAuthenticated = false }: NotificationBellPr
               <span className="font-display text-sm font-bold text-[#0b1c30]">
                 Notifications
               </span>
-              <span
+              {dataSource && <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   dataSource === "api"
                     ? "bg-emerald-100 text-emerald-800"
@@ -240,7 +262,7 @@ export function NotificationBell({ isAuthenticated = false }: NotificationBellPr
                 }`}
               >
                 {dataSource === "api" ? "Live" : "Demo"}
-              </span>
+              </span>}
             </div>
             <button
               type="button"
@@ -275,7 +297,7 @@ export function NotificationBell({ isAuthenticated = false }: NotificationBellPr
               <button
                 type="button"
                 onClick={handleMarkAllRead}
-                disabled={unreadCount === 0}
+                disabled={unreadCount === 0 || (!allowDemoFallback && (isLoading || listError))}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563eb] hover:underline disabled:opacity-40 cursor-pointer"
               >
                 <CheckCheck className="h-3 w-3" />
@@ -284,7 +306,7 @@ export function NotificationBell({ isAuthenticated = false }: NotificationBellPr
               <button
                 type="button"
                 onClick={handleClearRead}
-                disabled={!items.some((n) => n.isRead)}
+                disabled={!items.some((n) => n.isRead) || (!allowDemoFallback && isLoading)}
                 className="text-[11px] font-medium text-[#737686] hover:text-[#ba1a1a] disabled:opacity-40 cursor-pointer"
               >
                 Clear read
@@ -305,10 +327,21 @@ export function NotificationBell({ isAuthenticated = false }: NotificationBellPr
                 <Loader2 className="h-4 w-4 animate-spin text-[#2563eb]" />
                 <span>Loading notifications...</span>
               </div>
-            ) : visibleItems.length === 0 ? (
+            ) : listError ? (
+              <div className="space-y-2 px-4 py-6 text-center">
+                <p role="alert" className="text-sm font-medium text-destructive">Could not load notifications.</p>
+                <button
+                  type="button"
+                  onClick={() => loadNotifications(filter === "unread")}
+                  className="rounded-md border border-input px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : !dataSource ? null : visibleItems.length === 0 ? (
               <div className="py-10 px-4 text-center space-y-1">
                 <p className="text-xs font-semibold text-[#0b1c30]">
-                  No notifications
+                  {allowDemoFallback ? "No notifications" : "No notifications."}
                 </p>
                 <p className="text-[11px] text-[#737686]">
                   {filter === "unread"

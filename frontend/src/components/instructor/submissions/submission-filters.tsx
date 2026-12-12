@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { readSubmissionFilters, submissionListHref, SUBMISSION_STATUS_LABELS, type SubmissionFilters } from "@/lib/instructor-submission-view";
-import type { InstructorSubmission, SubmissionStatus } from "@/types/submission";
+import { readSubmissionFilters, submissionListHref, SUBMISSION_STATUS_LABELS, type SubmissionFilterOption, type SubmissionFilters } from "@/lib/instructor-submission-view";
+import type { SubmissionStatus } from "@/types/submission";
 
 const SELECT_CLASS = "h-11 w-full min-w-0 rounded-lg border border-border bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 
 export function SubmissionFilterForm({ submissions, filters }: {
-  submissions: readonly InstructorSubmission[];
+  submissions: readonly SubmissionFilterOption[];
   filters: SubmissionFilters;
 }) {
   const router = useRouter();
