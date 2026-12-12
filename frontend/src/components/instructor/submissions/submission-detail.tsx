@@ -4,20 +4,76 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { formatSubmissionDate, SUBMISSION_TYPE_LABELS } from "@/lib/instructor-submission-view";
 import { formatGradeScore } from "@/lib/instructor-grading";
-import type { InstructorSubmission } from "@/types/submission";
-import { CodeSubmissionReview } from "./code-submission-review";
+import { gradingUnavailableReason, type LiveGrading, type LiveSubmission, type RecordedQuizAnswer } from "@/lib/instructor-submissions";
+import type { RubricEvaluation } from "@/types/submission";
 import { ManualGradingForm } from "./manual-grading-form";
-import { QuizSubmissionReview } from "./quiz-submission-review";
 import { SubmissionStatusBadge } from "./submission-shared";
 import { WrittenSubmissionReview } from "./written-submission-review";
 
 interface SubmissionDetailProps {
-  submission: InstructorSubmission;
+  submission: LiveSubmission;
   backHref: string;
+  onGradeSaved: (grading: LiveGrading, evaluations: RubricEvaluation[]) => void;
 }
 
-export function SubmissionDetail({ submission, backHref }: SubmissionDetailProps) {
+function QuizAnswerValue({ label, value, fallback }: {
+  label: string;
+  value: RecordedQuizAnswer["studentAnswer"];
+  fallback: string;
+}) {
+  if (!Array.isArray(value) || !value.length) {
+    return <p>{label} · {value === null || Array.isArray(value) ? fallback : String(value)}</p>;
+  }
+  return (
+    <div>
+      <p className="font-medium">{label}</p>
+      <ul aria-label={label} className="list-disc space-y-1 ps-5">
+        {value.map((option, index) => <li key={index} className="break-words">{String(option)}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+function RecordedQuizAnswers({ answers }: { answers: RecordedQuizAnswer[] }) {
+  return <Card className="rounded-[15px]">
+    <CardHeader><h2 className="font-display text-lg font-bold">Submitted answers</h2></CardHeader>
+    <CardContent>
+      {answers.length ? <ol className="divide-y divide-border">
+        {answers.map((answer) => {
+          // The API treats commas as separators when the recorded response is an array.
+          const answerKey = Array.isArray(answer.studentAnswer) && answer.correctAnswer !== null
+            ? answer.correctAnswer.split(",").map((option) => option.trim())
+            : answer.correctAnswer;
+          return <li key={answer.questionId} className="space-y-2 py-4 text-sm">
+            <h3 className="font-semibold">{answer.prompt}</h3>
+            <QuizAnswerValue label="Student answer" value={answer.studentAnswer} fallback="Unanswered" />
+            <QuizAnswerValue label="Answer key" value={answerKey} fallback="Unavailable" />
+            <p>{answer.isCorrect ? "Correct" : "Incorrect"} · {answer.pointsAwarded} / {answer.maxPoints} points</p>
+            {answer.explanation && <p className="text-muted-foreground">{answer.explanation}</p>}
+          </li>;
+        })}
+      </ol> : <p className="text-sm text-muted-foreground">No per-question results are available for this attempt.</p>}
+    </CardContent>
+  </Card>;
+}
+
+export function SubmissionDetail({ submission, backHref, onGradeSaved }: SubmissionDetailProps) {
   const { student, assessment, grading } = submission;
+  const gradeRestriction = submission.type === "written" ? gradingUnavailableReason(submission) : "";
+  const quizPoints = submission.type === "quiz" ? submission.recordedPoints : null;
+  const maximumScore = submission.type === "quiz" && !quizPoints
+    ? "100%"
+    : `${formatGradeScore(quizPoints?.totalPoints ?? assessment.maxScore)} points`;
+  let gradeLabel = "Not graded";
+  if (grading.status === "graded") {
+    if (submission.type === "written") {
+      gradeLabel = `${formatGradeScore(grading.score)} / ${formatGradeScore(assessment.maxScore)}`;
+    } else {
+      gradeLabel = quizPoints
+        ? `${formatGradeScore(quizPoints.earnedPoints)} / ${formatGradeScore(quizPoints.totalPoints)}`
+        : `${formatGradeScore(grading.score)}%`;
+    }
+  }
   return (
     <div data-component="SubmissionDetail" className="submission-detail__container_01 min-h-screen bg-background pb-16">
       <div className="submission-detail__content_01 mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-6 lg:px-8">
@@ -30,7 +86,7 @@ export function SubmissionDetail({ submission, backHref }: SubmissionDetailProps
         <header className="submission-detail__header_01 space-y-2">
           <h1 className="submission-detail__title_01 font-display text-2xl font-bold tracking-tight sm:text-3xl">Submission review</h1>
           <p className="submission-detail__description_01 text-sm text-muted-foreground">
-            {submission.type === "quiz" ? "Review the submitted answers and automatic quiz scores. Manual quiz overrides are unavailable." : "Review the submitted work and prepare grading drafts."}
+            {submission.type === "quiz" ? "Review the submitted answers and automatic quiz scores. Manual quiz overrides are unavailable." : "Review the submitted work and record rubric scores."}
           </p>
         </header>
         <Card className="submission-detail__summary_01 min-w-0 rounded-[15px]">
@@ -57,11 +113,11 @@ export function SubmissionDetail({ submission, backHref }: SubmissionDetailProps
               </div>
               <div className="submission-detail__attempt_01">
                 <dt className="submission-detail__label_01 text-muted-foreground">Attempt</dt>
-                <dd className="submission-detail__value_01 mt-1 font-medium">{submission.attemptNumber}</dd>
+                <dd className="submission-detail__value_01 mt-1 font-medium">{submission.attemptNumber ?? "Unavailable"}</dd>
               </div>
               <div className="submission-detail__maximum_01">
                 <dt className="submission-detail__label_01 text-muted-foreground">Maximum score</dt>
-                <dd className="submission-detail__value_01 mt-1 font-medium">{formatGradeScore(assessment.maxScore)} points</dd>
+                <dd className="submission-detail__value_01 mt-1 font-medium">{maximumScore}</dd>
               </div>
               {assessment.deadline && (
                 <div className="submission-detail__deadline_01 sm:col-span-2">
@@ -70,17 +126,16 @@ export function SubmissionDetail({ submission, backHref }: SubmissionDetailProps
                 </div>
               )}
             </dl>
-            <div className="submission-detail__instructions_01 border-t border-border pt-4">
+            {assessment.instructions && <div className="submission-detail__instructions_01 border-t border-border pt-4">
               <h3 className="submission-detail__instructions-title_01 text-sm font-semibold">Assessment instructions</h3>
               <p className="submission-detail__instructions-text_01 mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{assessment.instructions}</p>
-            </div>
+            </div>}
           </CardContent>
         </Card>
         <div className="submission-detail__review-layout_01 grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="submission-detail__work_01 min-w-0">
-            {submission.type === "quiz" && <QuizSubmissionReview submission={submission} />}
+            {submission.type === "quiz" && <RecordedQuizAnswers answers={submission.recordedAnswers} />}
             {submission.type === "written" && <WrittenSubmissionReview submission={submission} />}
-            {submission.type === "code" && <CodeSubmissionReview submission={submission} />}
           </div>
           <div className="submission-detail__grading_01 min-w-0 space-y-6">
             <Card className="submission-detail__recorded-grade_01 min-w-0 rounded-[15px]">
@@ -89,9 +144,8 @@ export function SubmissionDetail({ submission, backHref }: SubmissionDetailProps
               </CardHeader>
               <CardContent className="submission-detail__grade-content_01 space-y-5">
                 <p className="submission-detail__score_01 text-2xl font-bold text-foreground">
-                  {grading.status === "graded" ? `${formatGradeScore(grading.score)} / ${formatGradeScore(assessment.maxScore)}` : "Not graded"}
+                  {gradeLabel}
                 </p>
-                {grading.status === "review-required" && <p className="submission-detail__review-reason_01 break-words rounded-lg border border-border bg-muted p-3 text-sm leading-relaxed">{grading.reviewReason}</p>}
                 {grading.gradedAt && (
                   <p className="submission-detail__graded-at_01 text-xs text-muted-foreground">Graded <time dateTime={grading.gradedAt}>{formatSubmissionDate(grading.gradedAt)}</time> · ICT (UTC+7)</p>
                 )}
@@ -101,7 +155,9 @@ export function SubmissionDetail({ submission, backHref }: SubmissionDetailProps
                 </div>
               </CardContent>
             </Card>
-            {submission.type !== "quiz" && <ManualGradingForm key={submission.id} submission={submission} />}
+            {submission.type === "written" && (gradeRestriction
+              ? <p role="status" className="text-sm text-muted-foreground">{gradeRestriction}</p>
+              : <ManualGradingForm key={submission.id} submission={submission} onSaved={onGradeSaved} />)}
           </div>
         </div>
       </div>

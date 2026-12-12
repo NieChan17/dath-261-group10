@@ -23,25 +23,27 @@ import {
   type MaterialDraft,
   type MaterialDrafts,
 } from "@/lib/instructor-material";
-import { MOCK_INSTRUCTOR_COURSES } from "@/lib/mock-instructor-courses";
+import { deleteInstructorCourse, setCoursePublication } from "@/lib/api/instructor-courses";
+import { saveCourse, type CourseWrite } from "./course-data";
+import { createBuilderJournal, curriculumFields, saveCurriculum, type SaveStep } from "./builder-curriculum";
+import { savedQuizDrafts, type BuilderAssessments } from "./builder-assessment-data";
+import { rememberAssessments, saveBuilderAssessments } from "./builder-assessment-save";
 import { cloneQuizDraft, createQuizDraft, describeQuizPlacement, pruneQuizDrafts, validateQuizDraft, type InstructorQuizDraft, type QuizPlacement } from "@/lib/instructor-quiz";
 import { cn } from "@/lib/utils";
 import { pruneAssignmentDrafts, type AssignmentDrafts } from "@/lib/instructor-assignment";
 import type { Course } from "@/types/course";
 
-export type CourseFormValues = Pick<
-  Course,
-  "title" | "description" | "thumbnailUrl" | "category" | "level"
->;
+export type CourseFormValues = Omit<CourseWrite, "isPublished">;
 
 type CourseFormProps = { initialValues: CourseFormValues } & (
   | { mode: "create" }
-  | { mode: "edit"; courseId: string; initialChapters: Course["chapters"]; initialIsPublished: Course["isPublished"] }
+  | { mode: "edit"; courseId: string; courseOptions: { id: string; title: string }[]; courseOptionsError: boolean; initialChapters: Course["chapters"]; initialAssessments: BuilderAssessments; initialIsPublished: Course["isPublished"] }
 );
 type FormErrors = Partial<Record<keyof CourseFormValues, string>>;
 type CoursePreview = CourseFormValues & { chapters?: Course["chapters"]; materials?: MaterialDrafts; isPublished?: Course["isPublished"]; quizzes?: InstructorQuizDraft[]; assignments?: AssignmentDrafts };
 
 const FIELDS = [
+  ["code", "Course Code"],
   ["title", "Course Title"],
   ["description", "Description"],
   ["thumbnailUrl", "Thumbnail URL"],
@@ -61,9 +63,9 @@ function cloneChapters(chapters: Course["chapters"]): Course["chapters"] {
 
 function validate(values: CourseFormValues): FormErrors {
   const errors: FormErrors = {};
-  if (!values.title.trim()) errors.title = "Enter a course title.";
-  if (!values.description.trim()) errors.description = "Enter a description.";
-  if (!values.category.trim()) errors.category = "Enter a category.";
+  if (!values.code.trim() || values.code.trim().length > 50) errors.code = "Enter a course code of up to 50 characters.";
+  if (!values.title.trim() || values.title.trim().length > 255) errors.title = "Enter a course title of up to 255 characters.";
+  if (!values.category.trim() || values.category.trim().length > 100) errors.category = "Enter a category of up to 100 characters.";
   if (!LEVELS.includes(values.level)) errors.level = "Select a valid level.";
   if (values.thumbnailUrl.trim()) {
     try {
@@ -77,17 +79,25 @@ function validate(values: CourseFormValues): FormErrors {
 }
 
 export function CourseForm(props: CourseFormProps) {
-  const { initialValues, mode } = props;
-  const initialChapters = props.mode === "edit" ? props.initialChapters : [];
-  const initialIsPublished = props.mode === "edit" ? props.initialIsPublished : false;
+  const { mode } = props;
+  const [initialValues, setSavedValues] = React.useState(props.initialValues);
+  const [initialChapters, setSavedChapters] = React.useState(() => props.mode === "edit" ? props.initialChapters : []);
+  const [journal] = React.useState(() => {
+    const created = createBuilderJournal(initialChapters);
+    if (props.mode === "edit") rememberAssessments(created, props.initialAssessments);
+    return created;
+  });
+  const [initialIsPublished, setSavedPublication] = React.useState(props.mode === "edit" && props.initialIsPublished);
   const initialMaterials = React.useMemo(() => hydrateMaterials(initialChapters), [initialChapters]);
   const router = useRouter();
   const [values, setValues] = React.useState<CourseFormValues>(() => ({ ...initialValues }));
   const [isPublished, setIsPublished] = React.useState<Course["isPublished"]>(initialIsPublished);
   const [chapters, setChapters] = React.useState(() => cloneChapters(initialChapters));
   const [materials, setMaterials] = React.useState(() => hydrateMaterials(initialChapters));
-  const [quizzes, setQuizzes] = React.useState<InstructorQuizDraft[]>([]);
-  const [assignments, setAssignments] = React.useState<AssignmentDrafts>({});
+  const [savedQuizzes, setSavedQuizzes] = React.useState<InstructorQuizDraft[]>(() => props.mode === "edit" ? props.initialAssessments.quizzes : []);
+  const [savedAssignments, setSavedAssignments] = React.useState<AssignmentDrafts>(() => props.mode === "edit" ? props.initialAssessments.assignments : {});
+  const [quizzes, setQuizzes] = React.useState(() => savedQuizzes.map(cloneQuizDraft));
+  const [assignments, setAssignments] = React.useState(savedAssignments);
   const [assignmentEditorDirty, setAssignmentEditorDirty] = React.useState(false);
   const [editingQuiz, setEditingQuiz] = React.useState<InstructorQuizDraft | null>(null);
   const [quizEditorDirty, setQuizEditorDirty] = React.useState(false);
@@ -99,6 +109,13 @@ export function CourseForm(props: CourseFormProps) {
   const [pendingHref, setPendingHref] = React.useState<string | null>(null);
   const [isResetPending, setIsResetPending] = React.useState(false);
   const [isReady, setIsReady] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [saveError, setSaveError] = React.useState("");
+  const [savedMessage, setSavedMessage] = React.useState("");
+  const [createdDraftId, setCreatedDraftId] = React.useState("");
+  const [requiresReloadToReset, setRequiresReloadToReset] = React.useState(false);
+  const [assessmentSavePending, setAssessmentSavePending] = React.useState(false);
+  const [saveProgress, setSaveProgress] = React.useState<string[]>([]);
   const dialogRef = React.useRef<HTMLDialogElement>(null);
   const stayRef = React.useRef<HTMLButtonElement>(null);
   const resetDialogRef = React.useRef<HTMLDialogElement>(null);
@@ -108,8 +125,10 @@ export function CourseForm(props: CourseFormProps) {
   const quizRemoveDialogRef = React.useRef<HTMLDialogElement>(null);
   const keepQuizRef = React.useRef<HTMLButtonElement>(null);
   const allowLeaveRef = React.useRef(false);
-  const isDirty = FIELDS.some(([name]) => values[name] !== initialValues[name]) ||
-    (mode === "edit" && (Object.keys(assignments).length > 0 || assignmentEditorDirty || quizzes.length > 0 || quizEditorDirty || isPublished !== initialIsPublished || JSON.stringify(chapters) !== JSON.stringify(initialChapters) ||
+  const isDirty = FIELDS.some(([name]) => values[name] !== initialValues[name]) || isPublished !== initialIsPublished ||
+    (mode === "edit" && (JSON.stringify(assignments) !== JSON.stringify(savedAssignments) || assignmentEditorDirty ||
+      JSON.stringify(quizzes) !== JSON.stringify(savedQuizzes) || quizEditorDirty ||
+      JSON.stringify(curriculumFields(chapters)) !== JSON.stringify(curriculumFields(initialChapters)) ||
       !materialDraftsEqual(materials, initialMaterials)));
 
   React.useEffect(() => setIsReady(true), []);
@@ -197,8 +216,8 @@ export function CourseForm(props: CourseFormProps) {
     setIsPublished(initialIsPublished);
     setChapters(cloneChapters(initialChapters));
     setMaterials(hydrateMaterials(initialChapters));
-    setQuizzes([]);
-    setAssignments({});
+    setQuizzes(savedQuizzes.map(cloneQuizDraft));
+    setAssignments(savedAssignments);
     setAssignmentEditorDirty(false);
     setEditingQuiz(null);
     setQuizEditorDirty(false);
@@ -209,7 +228,14 @@ export function CourseForm(props: CourseFormProps) {
   };
   const review = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setSaveError("");
+    setSavedMessage("");
     const nextErrors = validate(values);
+    for (const field of ["description", "thumbnailUrl"] as const) {
+      if (mode === "edit" && initialValues[field] && !values[field].trim()) {
+        nextErrors[field] = "The course API cannot clear this saved field. Enter a replacement value.";
+      }
+    }
     const nextCurriculumErrors: Record<string, string> = {};
     const nextMaterialErrors: Record<string, string> = {};
     let invalidCurriculumField: string | undefined;
@@ -227,7 +253,6 @@ export function CourseForm(props: CourseFormProps) {
           const materialError = validateMaterial(materials[lesson.id] ?? EMPTY_MATERIAL);
           if (materialError) {
             nextMaterialErrors[lesson.id] = materialError;
-            invalidCurriculumField ??= `material-${lesson.id}`;
           }
         }
       }
@@ -244,13 +269,135 @@ export function CourseForm(props: CourseFormProps) {
       document.getElementById(invalidCurriculumField)?.focus();
       return;
     }
-    setPreview({ ...values, ...(mode === "edit" ? {
-      isPublished,
+    setPreview({ ...values, isPublished, ...(mode === "edit" ? {
       chapters: cloneChapters(chapters),
       materials: Object.fromEntries(Object.entries(materials).map(([id, material]) => [id, { ...material }])),
       quizzes: quizzes.map(cloneQuizDraft),
       assignments: Object.fromEntries(Object.entries(assignments).map(([id, draft]) => [id, { ...draft }])),
     } : {}) });
+  };
+
+  const persistPreview = async () => {
+    if (!preview || saving) return;
+    const metadata = {
+      code: preview.code.trim().toUpperCase(),
+      title: preview.title.trim(),
+      description: preview.description.trim(),
+      thumbnailUrl: preview.thumbnailUrl.trim(),
+      category: preview.category.trim(),
+      level: preview.level,
+    };
+    setSaving(true);
+    setSaveError("");
+    setSavedMessage("");
+    if (!requiresReloadToReset) setSaveProgress([]);
+    let currentStep = "Course information";
+    const step: SaveStep = async (label, request) => {
+      currentStep = label;
+      const result = await request();
+      setSaveProgress((previous) => [...previous, label]);
+      return result;
+    };
+    try {
+      const structureChanged = preview.chapters && (
+        requiresReloadToReset ||
+        JSON.stringify(curriculumFields(preview.chapters)) !== JSON.stringify(curriculumFields(initialChapters))
+      );
+      const metadataChanged = mode === "create" || FIELDS.some(([field]) => metadata[field] !== initialValues[field]) ||
+        preview.isPublished !== initialIsPublished;
+      const requestedQuizzes = preview.quizzes ?? [];
+      const validQuizzes = savedQuizDrafts(requestedQuizzes).flatMap((quiz) => {
+        if (!Object.keys(validateQuizDraft(quiz)).length) return [quiz];
+        const saved = savedQuizzes.find(({ id }) => id === quiz.id);
+        return saved ? [saved] : [];
+      });
+      const nextAssignments = preview.assignments ?? {};
+      const assessmentsChanged = assessmentSavePending || JSON.stringify(validQuizzes) !== JSON.stringify(savedQuizzes) ||
+        JSON.stringify(nextAssignments) !== JSON.stringify(savedAssignments);
+      const persistMetadata = () => step("Course information and publication status saved", async () => {
+        const saved = await saveCourse({ ...metadata, isPublished: Boolean(preview.isPublished) },
+          props.mode === "edit" ? props.courseId : undefined);
+        const confirmed = {
+          code: saved.code, title: saved.title, description: saved.description ?? "",
+          thumbnailUrl: saved.thumbnail_url ?? "", category: saved.category, level: saved.level,
+        };
+        setValues(confirmed);
+        setSavedValues(confirmed);
+        setSavedPublication(saved.is_published);
+        return saved;
+      });
+      if (props.mode === "create") {
+        const saved = await persistMetadata();
+        if (saved.is_published) {
+          allowLeaveRef.current = true;
+          router.replace(`/instructor/courses/${saved.id}/edit`);
+        } else {
+          setCreatedDraftId(saved.id);
+          setPreview(null);
+        }
+        return;
+      }
+      const publishingFirst = (structureChanged || assessmentsChanged) && !initialIsPublished && preview.isPublished;
+      if (publishingFirst) await persistMetadata();
+      if (structureChanged && preview.chapters) {
+        currentStep = "Load the saved curriculum";
+        setRequiresReloadToReset(true);
+        await saveCurriculum(props.courseId, preview.chapters, journal, step);
+        const previousLessons = new Map(initialChapters.flatMap((chapter) => chapter.lessons.map((lesson) => [lesson.id, lesson])));
+        setSavedChapters(preview.chapters.map((chapter) => ({
+          ...chapter,
+          lessons: chapter.lessons.map((lesson) => ({
+            ...lesson, type: previousLessons.get(lesson.id)?.type ?? "text", contentUrl: previousLessons.get(lesson.id)?.contentUrl,
+          })),
+        })));
+        setRequiresReloadToReset(false);
+      }
+      if (assessmentsChanged && preview.chapters) {
+        currentStep = "Load saved quizzes and assignments";
+        setRequiresReloadToReset(true);
+        setAssessmentSavePending(true);
+        await saveBuilderAssessments(props.courseId, preview.chapters, validQuizzes, nextAssignments, journal, step);
+        setSavedQuizzes(validQuizzes);
+        setSavedAssignments(nextAssignments);
+        setAssessmentSavePending(false);
+        setRequiresReloadToReset(false);
+      }
+      if (metadataChanged && !publishingFirst) await persistMetadata();
+      const localOnly = [
+        !materialDraftsEqual(preview.materials ?? {}, initialMaterials) ? "learning materials" : "",
+        requestedQuizzes.some(({ placement }) => placement.kind !== "lesson") ? "course and chapter quizzes" : "",
+        requestedQuizzes.some(({ placement, settings, defaultPoints }) => placement.kind === "lesson" &&
+          (settings.availableFrom || settings.availableUntil || settings.gradingMethod !== "highest" || defaultPoints)) ? "quiz availability, grading method or default points" : "",
+        savedQuizDrafts(requestedQuizzes).some((quiz) => Object.keys(validateQuizDraft(quiz)).length &&
+          JSON.stringify(savedQuizzes.find(({ id }) => id === quiz.id)) !== JSON.stringify(quiz)) ? "incomplete lesson quizzes" : "",
+      ].filter(Boolean);
+      const saved = structureChanged || assessmentsChanged || metadataChanged;
+      setSavedMessage([
+        saved ? "Supported course changes saved." : "No supported changes to save.",
+        localOnly.length ? `Local drafts: ${localOnly.join(", ")}.` : "",
+        !preview.isPublished ? "Draft course details are unavailable after reloading." : "",
+      ].filter(Boolean).join(" "));
+      setPreview(null);
+    } catch (err) {
+      setSaveError(`Save stopped during “${currentStep}”. ${err instanceof Error ? err.message : "Try again to continue."}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const publishCreatedDraft = async () => {
+    if (!createdDraftId || saving) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      await setCoursePublication(createdDraftId, true);
+      allowLeaveRef.current = true;
+      router.replace(`/instructor/courses/${createdDraftId}/edit`);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Unable to publish course.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const openedQuiz = React.useRef<InstructorQuizDraft | null>(null);
@@ -309,8 +456,10 @@ export function CourseForm(props: CourseFormProps) {
       : [...previous, cloneQuizDraft(draft)]);
     setPreview(null);
   };
-  const renderQuizzes = (placement: QuizPlacement) => (
-    <QuizPlacementSection
+  const renderQuizzes = (placement: QuizPlacement) => {
+    const limit = props.mode === "edit" && placement.kind === "lesson" ? props.initialAssessments.quizLimits[placement.lessonId] : undefined;
+    if (limit) return <p className="rounded-lg border border-border p-4 text-sm">{limit.titles.join(", ")}. {limit.message}</p>;
+    return <QuizPlacementSection
       placement={placement}
       quizzes={quizzes}
       disabled={!isReady}
@@ -319,8 +468,8 @@ export function CourseForm(props: CourseFormProps) {
       }}
       onEdit={openQuizEditor}
       onRemove={(quiz, trigger) => { quizTriggerRef.current = trigger; setPendingQuizRemoval(quiz); }}
-    />
-  );
+    />;
+  };
 
   return (
     <div data-component="CourseForm" className="course-form__container_01 min-h-screen bg-background pb-16">
@@ -340,23 +489,42 @@ export function CourseForm(props: CourseFormProps) {
           <h1 className="course-form__title_01 font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
             {mode === "edit" ? "Edit Course" : "Create Course"}
           </h1>
-          <p className="course-form__notice_01 text-sm text-muted-foreground">
-            Changes are not saved to a server. Leaving or refreshing discards them.
-          </p>
+          {mode === "edit" && <p className="course-form__notice_01 text-sm text-muted-foreground">
+            Save Course Changes saves chapters, lessons, lesson quizzes and file assignments with rubrics.
+            Learning materials, quiz availability and grading method, and quizzes attached directly to courses or chapters remain local drafts.
+          </p>}
+          {savedMessage && <p role="status" className="text-sm">{savedMessage}</p>}
+          {!!saveProgress.length && <ul aria-label="Confirmed saves" className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+            {saveProgress.map((label, index) => <li key={index}>{label}</li>)}
+          </ul>}
         </div>
 
-        <Card className="course-form__card_01 rounded-[15px]">
+        {createdDraftId ? (
+          <Card><CardContent className="space-y-3 p-6">
+            <p role="status">Draft course created.</p>
+            <p className="text-sm text-muted-foreground">Drafts are hidden by the course API. Publish this course to open its editor.</p>
+            <p className="break-all font-mono text-xs">{createdDraftId}</p>
+            {saveError && <p role="alert" className="text-destructive">{saveError}</p>}
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={publishCreatedDraft} disabled={saving}>{saving ? "Publishing…" : "Publish and Manage"}</Button>
+              <Button variant="outline" disabled={saving} onClick={() => requestNavigation("/instructor/courses")}>Back to Courses</Button>
+            </div>
+          </CardContent></Card>
+        ) : <Card className="course-form__card_01 rounded-[15px]">
           <CardContent className="course-form__fields_01 p-6">
             {props.mode === "edit" && (
               <div className="course-form__selector_01 mb-6 space-y-2">
                 <label htmlFor="course-selector" className="course-form__label_01 text-sm font-medium">Select a Course</label>
-                <select id="course-selector" value={props.courseId} disabled={!isReady} className={cn("course-form__select_01", CONTROL_STYLE)}
+                <select id="course-selector" value={props.courseId} disabled={!isReady || saving} className={cn("course-form__select_01", CONTROL_STYLE)}
                   onChange={(event) => requestNavigation(`/instructor/courses/${event.target.value}/edit`)}>
-                  {MOCK_INSTRUCTOR_COURSES.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
+                  <option value={props.courseId}>{initialValues.title}</option>
+                  {props.courseOptions.filter((course) => course.id !== props.courseId).map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
                 </select>
+                {props.courseOptionsError && <p role="status" className="text-sm text-muted-foreground">Other courses could not be loaded. Open Your Courses to retry.</p>}
               </div>
             )}
-            <form onSubmit={review} noValidate className="course-form__form_01 space-y-6">
+            <form onSubmit={review} noValidate>
+              <fieldset disabled={saving} className="course-form__form_01 space-y-6">
               {mode === "edit" && (
                 <h2 className="course-form__section-title_01 font-display text-xl font-bold">Course Information</h2>
               )}
@@ -367,7 +535,7 @@ export function CourseForm(props: CourseFormProps) {
                     name,
                     value: values[name],
                     disabled: !isReady,
-                    required: name !== "thumbnailUrl",
+                    required: name === "title" || name === "code" || name === "category",
                     "aria-invalid": Boolean(errors[name]),
                     "aria-describedby": errors[name] ? `course-${name}-error` : undefined,
                     className: cn("course-form__control_01", CONTROL_STYLE, name !== "description" && "h-11", errors[name] && "border-destructive"),
@@ -391,8 +559,7 @@ export function CourseForm(props: CourseFormProps) {
                   );
                 })}
               </div>
-              {mode === "edit" && (
-                <section aria-labelledby="course-publication-title" className="course-form__publication_01 space-y-3 rounded-[15px] border border-border p-4">
+              <section aria-labelledby="course-publication-title" className="course-form__publication_01 space-y-3 rounded-[15px] border border-border p-4">
                   <div className="course-form__publication-heading_01 flex flex-wrap items-center justify-between gap-2">
                     <h2 id="course-publication-title" className="course-form__publication-title_01 font-display text-lg font-bold">Publication Status</h2>
                     <Badge variant="outline" className={cn("course-form__publication-status_01 whitespace-nowrap", isPublished
@@ -419,9 +586,10 @@ export function CourseForm(props: CourseFormProps) {
                     </span>
                     <span className="course-form__publication-label_01 text-sm font-medium">Publish this course</span>
                   </label>
-                  <p id="course-publication-notice" className="course-form__publication-notice_01 text-xs text-muted-foreground">Preview only — status changes are not saved or applied to the course.</p>
-                </section>
-              )}
+                  <p id="course-publication-notice" className="course-form__publication-notice_01 text-xs text-muted-foreground">
+                    Draft courses are hidden from the course list and editor after reloading.
+                  </p>
+              </section>
               {mode === "edit" && (
                 renderQuizzes({ kind: "course" })
               )}
@@ -436,7 +604,12 @@ export function CourseForm(props: CourseFormProps) {
                   onAssignmentDirtyChange={setAssignmentEditorDirty}
                   onAssignmentChange={(lessonId, draft) => {
                     allowLeaveRef.current = false;
-                    setAssignments((previous) => ({ ...previous, [lessonId]: { ...draft } }));
+                    setAssignments((previous) => {
+                      const next = { ...previous };
+                      if (draft) next[lessonId] = draft;
+                      else delete next[lessonId];
+                      return next;
+                    });
                     setPreview(null);
                   }}
                   errors={curriculumErrors}
@@ -463,9 +636,10 @@ export function CourseForm(props: CourseFormProps) {
                 <Button type="button" variant="ghost" disabled={!isReady} onClick={() => requestNavigation("/instructor/courses")}>Cancel / Back to Courses</Button>
                 {isDirty && <Badge variant="outline" className="course-form__dirty_01 self-center">Unsaved changes</Badge>}
               </div>
+              </fieldset>
             </form>
           </CardContent>
-        </Card>
+        </Card>}
 
         {preview && (
           <Card className="course-form__preview_01 rounded-[15px]" aria-live="polite">
@@ -495,7 +669,7 @@ export function CourseForm(props: CourseFormProps) {
               {preview.quizzes && preview.quizzes.length > 0 && (
                 <section aria-labelledby="course-quizzes-preview-title" className="course-form__quiz-preview_01 mt-6 space-y-3">
                   <h3 id="course-quizzes-preview-title" className="course-form__section-title_03 font-display text-lg font-bold">Quiz Drafts</h3>
-                  <p className="course-form__quiz-notice_01 text-xs text-muted-foreground">Not saved to a server. Review questions and settings using Edit Quiz.</p>
+                  <p className="course-form__quiz-notice_01 text-xs text-muted-foreground">Lesson quizzes save with supported settings and valid questions. Course and chapter quizzes remain local.</p>
                   <ul className="course-form__quiz-list_01 space-y-2">
                     {preview.quizzes.map((quiz) => (
                       <li key={quiz.id} className="course-form__quiz-summary_01 space-y-1 rounded-lg border border-border p-3 text-sm">
@@ -531,7 +705,7 @@ export function CourseForm(props: CourseFormProps) {
                                     </div>
                                     {preview.assignments?.[lesson.id] && (
                                       <p className="course-form__assignment-preview_01 break-words text-sm">
-                                        File assignment: {preview.assignments[lesson.id].title} · {preview.assignments[lesson.id].totalPoints} points · Local draft, not saved
+                                        File assignment: {preview.assignments[lesson.id].title} · {preview.assignments[lesson.id].totalPoints} points · {preview.assignments[lesson.id].rubrics?.length ?? 0} rubric criteria
                                       </p>
                                     )}
                                     {!hasMaterialContent(material) ? (
@@ -562,12 +736,19 @@ export function CourseForm(props: CourseFormProps) {
                 </section>
               )}
             </CardContent>
+            <CardContent className="space-y-3">
+              {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
+              <Button onClick={persistPreview} disabled={saving}>
+                {saving ? "Saving…" : mode === "create" ? "Create Course" : "Save Course Changes"}
+              </Button>
+            </CardContent>
           </Card>
         )}
 
         {props.mode === "edit" && (
           <CourseDeletion courseId={props.courseId} courseTitle={initialValues.title}
-            hasUnsavedChanges={isDirty} disabled={!isReady}
+            deleteCourse={deleteInstructorCourse}
+            hasUnsavedChanges={isDirty} disabled={!isReady || saving}
             onDeleted={() => {
               allowLeaveRef.current = true;
               reset();
@@ -581,7 +762,9 @@ export function CourseForm(props: CourseFormProps) {
           onClose={restoreQuizFocus}
           className="course-form__dialog_03 w-[calc(100%_-_2rem)] max-w-md rounded-[15px] border border-border bg-card p-6 text-card-foreground shadow-lg backdrop:bg-black/50">
           <h2 id="course-remove-quiz-title" className="course-form__dialog-title_03 font-display text-xl font-bold">Remove this quiz?</h2>
-          <p id="course-remove-quiz-message" className="course-form__dialog-message_03 mt-3 break-words text-sm text-muted-foreground">Removing {pendingQuizRemoval?.title} discards its questions and settings from this course draft.</p>
+          <p id="course-remove-quiz-message" className="course-form__dialog-message_03 mt-3 break-words text-sm text-muted-foreground">
+            Removing {pendingQuizRemoval?.title} takes it out of this draft. Saving the course deletes a previously saved quiz and its questions and submissions.
+          </p>
           <div className="course-form__dialog-actions_03 mt-6 flex flex-col gap-3 sm:flex-row">
             <Button ref={keepQuizRef} type="button" variant="outline" onClick={() => setPendingQuizRemoval(null)}>Keep Quiz</Button>
             <Button type="button" variant="destructive" onClick={() => {
@@ -603,6 +786,11 @@ export function CourseForm(props: CourseFormProps) {
           <div className="course-form__dialog-actions_02 mt-6 flex flex-col gap-3 sm:flex-row">
             <Button ref={keepEditingRef} type="button" variant="outline" onClick={() => setIsResetPending(false)}>Keep Editing</Button>
             <Button type="button" variant="destructive" onClick={() => {
+              if (requiresReloadToReset) {
+                allowLeaveRef.current = true;
+                window.location.reload();
+                return;
+              }
               reset();
               setIsResetPending(false);
             }}>Reset Changes</Button>

@@ -1,7 +1,15 @@
 import type { Course } from "@/types/course";
 
-// Local course drafts only, not persisted assignments or API responses.
+export interface RubricDraft {
+  id: string;
+  criterionName: string;
+  description: string;
+  maxPoints: string;
+}
+
+// Editable form values. The builder translates them to the backend DTOs.
 export interface AssignmentDraft {
+  id?: string;
   title: string;
   description: string;
   dueDate: string;
@@ -9,6 +17,7 @@ export interface AssignmentDraft {
   passScore: string;
   maxFileSizeMb: string;
   allowedFileTypes: string;
+  rubrics?: RubricDraft[];
 }
 
 export type AssignmentDrafts = Record<string, AssignmentDraft>;
@@ -22,7 +31,10 @@ export function createAssignmentDraft(): AssignmentDraft {
 }
 
 export function assignmentDraftsEqual(a: AssignmentDraft, b: AssignmentDraft): boolean {
-  return (Object.keys(a) as (keyof AssignmentDraft)[]).every((key) => a[key] === b[key]);
+  const { rubrics: aRubrics = [], ...aFields } = a;
+  const { rubrics: bRubrics = [], ...bFields } = b;
+  return (Object.keys(aFields) as (keyof typeof aFields)[]).every((key) => aFields[key] === bFields[key]) &&
+    JSON.stringify(aRubrics) === JSON.stringify(bRubrics);
 }
 
 export function assignmentFileTypes(value: string): string[] {
@@ -48,7 +60,7 @@ export function validateAssignmentDraft(draft: AssignmentDraft): AssignmentError
     errors.totalPoints = "Enter a finite maximum score of at least 1 point.";
   }
   if (!Number.isFinite(number(draft.passScore)) || number(draft.passScore) < 0 || number(draft.passScore) > 100) {
-    errors.passScore = "Enter a passing percentage between 0 and 100.";
+    errors.passScore = "Enter a passing score between 0 and 100.";
   }
   if (!Number.isSafeInteger(number(draft.maxFileSizeMb)) || number(draft.maxFileSizeMb) < 1) {
     errors.maxFileSizeMb = "Enter a positive whole number of megabytes.";
@@ -60,6 +72,11 @@ export function validateAssignmentDraft(draft: AssignmentDraft): AssignmentError
     errors.allowedFileTypes = "Remove duplicate file extensions.";
   }
   if (draft.dueDate && !assignmentDueDate(draft.dueDate)) errors.dueDate = "Enter a valid local date and time.";
+  if (draft.rubrics?.some(({ criterionName, maxPoints }) => !criterionName.trim() ||
+      !Number.isFinite(Number(maxPoints)) || Number(maxPoints) < 0.1 || Number(maxPoints) > 999999.99 ||
+      Number(Number(maxPoints).toFixed(2)) !== Number(maxPoints))) {
+    errors.rubrics = "Enter a name and 0.1–999999.99 points with up to two decimal places for every criterion.";
+  }
   return errors;
 }
 

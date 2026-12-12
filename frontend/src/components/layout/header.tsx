@@ -92,6 +92,7 @@ export function Header() {
   const activeWorkspace = resolveHeaderWorkspace(pathname, effectiveRole);
   const isPortalPage = activeWorkspace === "portal";
   const isAdminWorkspace = activeWorkspace === "admin";
+  const isAdminPage = pathname === "/admin" || pathname?.startsWith("/admin/");
   const isInstructorWorkspace = activeWorkspace === "instructor";
 
   // Dynamic Navigation Items based on Workspace
@@ -253,7 +254,11 @@ export function Header() {
             )}
 
             {/* Notification Bell Button */}
-            <NotificationBell isAuthenticated={Boolean(currentUser)} />
+            <NotificationBell
+              key={isAdminPage ? `admin-${currentUser?.id ?? ""}` : "default"}
+              isAuthenticated={Boolean(currentUser)}
+              allowDemoFallback={!isAdminPage}
+            />
 
             {/* AI Assistant Icon Button (Learner & Instructor workspaces) */}
             {!isAdminWorkspace && (

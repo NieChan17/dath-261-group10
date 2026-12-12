@@ -12,12 +12,14 @@ interface GradingDraftDialogProps {
   score?: number;
   feedback?: string;
   rubricRows?: { criterionName: string; score: string; maxPoints: number; feedback: string }[];
+  saving: boolean;
+  error: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 export function GradingDraftDialog({
-  mode, studentName, assessmentTitle, maxScore, score, feedback, rubricRows, onCancel, onConfirm,
+  mode, studentName, assessmentTitle, maxScore, score, feedback, rubricRows, saving, error, onCancel, onConfirm,
 }: GradingDraftDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -55,13 +57,13 @@ export function GradingDraftDialog({
       className="grading-draft-dialog__container_01 max-h-[80vh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-[15px] border border-border bg-card p-6 text-card-foreground shadow-lg backdrop:bg-black/50"
     >
       <h2 ref={titleRef} tabIndex={isReview ? -1 : undefined} id="grading-draft-dialog-title" className="grading-draft-dialog__title_01 font-display text-xl font-bold focus:outline-none">
-        {isReview ? "Review grade draft" : "Reset grading draft?"}
+        {isReview ? "Review grade" : "Reset grading draft?"}
       </h2>
       <p className="grading-draft-dialog__student_01 mt-3 break-words text-sm font-semibold">{studentName}</p>
       <p className="grading-draft-dialog__assessment_01 mt-1 break-words text-sm text-muted-foreground">{assessmentTitle}</p>
       <p id="grading-draft-dialog-description" className="grading-draft-dialog__description_01 mt-4 text-sm leading-relaxed text-muted-foreground">
         {isReview
-          ? "Draft only: not saved to the server or sent to students. Reloading or leaving this workspace discards it."
+          ? "Confirm to record the grade and feedback for this submission."
           : "Discard this temporary score and feedback and return to the recorded values. This draft cannot be recovered after resetting."}
       </p>
       {isReview && (
@@ -83,9 +85,12 @@ export function GradingDraftDialog({
           </div>}
         </dl>
       )}
-      <div className="grading-draft-dialog__actions_01 mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
-        <Button ref={cancelRef} type="button" variant="outline" onClick={onCancel}>{isReview ? "Keep editing" : "Keep draft"}</Button>
-        <Button type="button" variant={isReview ? "default" : "destructive"} onClick={onConfirm}>{isReview ? "Confirm local draft" : "Discard draft"}</Button>
+      {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
+      <div className="grading-draft-dialog__actions_01 mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end" aria-busy={saving}>
+        <Button ref={cancelRef} type="button" variant="outline" disabled={saving} onClick={onCancel}>{isReview ? "Keep editing" : "Keep draft"}</Button>
+        <Button type="button" variant={isReview ? "default" : "destructive"} disabled={saving} onClick={onConfirm}>
+          {saving ? "Saving…" : isReview ? "Save Grade" : "Discard draft"}
+        </Button>
       </div>
     </dialog>
   );

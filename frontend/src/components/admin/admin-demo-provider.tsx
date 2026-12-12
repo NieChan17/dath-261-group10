@@ -9,14 +9,12 @@ import {
   BookOpen,
   ScrollText,
   Flag,
-  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/lib/constants";
 import { adminDemoReducer, type AdminDemoAction } from "@/lib/admin-demo";
 import { createAdminDemo } from "@/lib/mock-admin-data";
 import type { AdminDemoState } from "@/types/admin";
-import { ConfirmDemo } from "./admin-ui";
 
 const Context = React.createContext<{
   state: AdminDemoState;
@@ -41,13 +39,11 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
     undefined,
     createAdminDemo,
   );
-  const [resetOpen, setResetOpen] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const pathname = usePathname();
-  const showDemoControls = pathname !== ROUTES.ADMIN.USERS;
+  const showAnnouncement = pathname !== ROUTES.ADMIN.USERS;
   React.useEffect(() => {
     setMessage("");
-    setResetOpen(false);
   }, [pathname]);
   return (
     <Context.Provider value={{ state, dispatch, announce: setMessage }}>
@@ -64,12 +60,6 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
               <p className="font-display text-lg font-bold">Admin Workspace</p>
             </div>
           </div>
-          {showDemoControls && (
-            <Button variant="outline" onClick={() => setResetOpen(true)}>
-              <RotateCcw aria-hidden="true" className="mr-2 h-4 w-4" />
-              Reset Changes
-            </Button>
-          )}
         </div>
         <nav
           aria-label="Admin navigation"
@@ -101,28 +91,9 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
               : "sr-only"
           }
         >
-          {showDemoControls && message}
+          {showAnnouncement && message}
         </p>
         {children}
-        {showDemoControls && resetOpen && (
-          <ConfirmDemo
-            title="Reset all frontend changes?"
-            confirmLabel="Reset Changes"
-            onClose={() => setResetOpen(false)}
-            onConfirm={() => {
-              dispatch({ type: "reset" });
-              setResetOpen(false);
-              setMessage(
-                "Frontend changes reset. Initial data restored in this session only; no server data was changed.",
-              );
-            }}
-          >
-            <p>
-              This discards all frontend changes and restores the initial data
-              and audit history in this session. No server data is affected.
-            </p>
-          </ConfirmDemo>
-        )}
       </div>
     </Context.Provider>
   );

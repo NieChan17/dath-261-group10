@@ -21,7 +21,7 @@ interface CurriculumBuilderProps {
   quizzes: InstructorQuizDraft[];
   renderQuizzes: (placement: QuizPlacement) => React.ReactNode;
   assignments: AssignmentDrafts;
-  onAssignmentChange: (lessonId: string, draft: AssignmentDraft) => void;
+  onAssignmentChange: (lessonId: string, draft: AssignmentDraft | undefined) => void;
   onAssignmentDirtyChange: (dirty: boolean) => void;
   errors?: Record<string, string>;
   materialErrors?: Record<string, string>;

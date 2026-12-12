@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
-  questionWarning, reorderQuestions, validPoints,
+  questionWarning, reorderQuestions, selectedOptionIndices, validPoints,
   cloneQuizDraft,
   createQuestionDraft,
   quizDraftsEqual,
@@ -148,7 +148,9 @@ export function QuizEditor({ initialValue, placementLabel, onApply, onCheckpoint
   };
 
   const importQuestions = (incoming: ImportedQuestion[]) => {
-    const replacePlaceholder = draft.questions.length === 1 && !touchedQuestionsRef.current.has(draft.questions[0].id);
+    const first = draft.questions[0];
+    const replacePlaceholder = draft.questions.length === 1 && !touchedQuestionsRef.current.has(first.id) &&
+      !first.prompt.trim() && first.options.every((option) => !option.trim()) && !selectedOptionIndices(first).length;
     const questions = appendImportedQuestions(draft.questions, incoming, replacePlaceholder);
     const firstNewQuestion = questions.find((question) => !draft.questions.some((existing) => existing.id === question.id));
     updateDraft((current) => ({ ...current, questions }));
@@ -257,7 +259,7 @@ export function QuizEditor({ initialValue, placementLabel, onApply, onCheckpoint
             <CardContent className="quiz-editor__settings-fields_01 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="quiz-editor__time-limit_01 space-y-2">
                 <label htmlFor="quiz-time-limit" className="quiz-editor__label_02 block text-sm font-medium">Time Limit (minutes)</label>
-                <Input id="quiz-time-limit" type="number" step="1" min="1" value={draft.settings.timeLimitMinutes} required
+                <Input id="quiz-time-limit" type="number" step="1" min="1" placeholder="No limit" value={draft.settings.timeLimitMinutes}
                   onChange={(event) => updateSetting("timeLimitMinutes", event.target.value)} aria-invalid={Boolean(errors["quiz-time-limit"])}
                   aria-describedby={errors["quiz-time-limit"] ? "quiz-time-limit-error" : undefined} className="quiz-editor__time-input_01" />
                 {errors["quiz-time-limit"] && <p id="quiz-time-limit-error" role="alert" className="quiz-editor__error_03 text-sm text-destructive">{errors["quiz-time-limit"]}</p>}
@@ -325,21 +327,21 @@ export function QuizEditor({ initialValue, placementLabel, onApply, onCheckpoint
               <h4 className="quiz-editor__preview-title_01 break-words font-display text-lg font-bold">{sharedPreview.title}</h4>
               <dl className="quiz-editor__preview-settings_01 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                 <div className="quiz-editor__preview-setting_01"><dt className="quiz-editor__preview-label_01 font-medium">Placement</dt><dd className="quiz-editor__preview-value_01 break-words text-muted-foreground">{placementLabel}</dd></div>
-                <div className="quiz-editor__preview-setting_02"><dt className="quiz-editor__preview-label_02 font-medium">Time Limit</dt><dd className="quiz-editor__preview-value_02 text-muted-foreground">{sharedPreview.timeLimitMinutes} minutes</dd></div>
+                <div className="quiz-editor__preview-setting_02"><dt className="quiz-editor__preview-label_02 font-medium">Time Limit</dt><dd className="quiz-editor__preview-value_02 text-muted-foreground">{sharedPreview.timeLimitMinutes ? `${sharedPreview.timeLimitMinutes} minutes` : "No limit"}</dd></div>
                 <div className="quiz-editor__preview-setting_03"><dt className="quiz-editor__preview-label_03 font-medium">Available From</dt><dd className="quiz-editor__preview-value_03 text-muted-foreground">{preview.settings.availableFrom || "Not scheduled"}</dd></div>
                 <div className="quiz-editor__preview-setting_04"><dt className="quiz-editor__preview-label_04 font-medium">Available Until</dt><dd className="quiz-editor__preview-value_04 text-muted-foreground">{preview.settings.availableUntil || "Not scheduled"}</dd></div>
                 <div className="quiz-editor__preview-setting_05"><dt className="quiz-editor__preview-label_05 font-medium">Attempts</dt><dd className="quiz-editor__preview-value_05 text-muted-foreground">{preview.settings.unlimitedAttempts ? "Unlimited" : Number(preview.settings.maxAttempts)}</dd></div>
                 <div className="quiz-editor__preview-setting_06"><dt className="quiz-editor__preview-label_06 font-medium">Grading Method</dt><dd className="quiz-editor__preview-value_06 text-muted-foreground">{GRADING_OPTIONS.find((option) => option.value === preview.settings.gradingMethod)?.label}</dd></div>
               </dl>
               <ol className="quiz-editor__preview-questions_01 space-y-4">
-                {sharedPreview.questions.map((question, index) => (
+                {preview.questions.map((question, index) => (
                   <li key={question.id} className="quiz-editor__preview-question_01 space-y-3 rounded-lg border border-border p-4">
                     <p className="quiz-editor__preview-prompt_01 whitespace-pre-wrap break-words font-medium">{index + 1}. {question.prompt}</p>
                     <ol className="quiz-editor__preview-options_01 space-y-2">
                       {question.options.map((option, optionIndex) => (
                         <li key={optionIndex} className="quiz-editor__preview-option_01 flex items-start gap-2 text-sm">
                           <span className="quiz-editor__preview-option-text_01 min-w-0 whitespace-pre-wrap break-words">{"ABCD"[optionIndex]}. {option}</span>
-                          {question.correctOptionIndex === optionIndex && <Badge variant="secondary" className="quiz-editor__correct_01 shrink-0">Correct</Badge>}
+                          {selectedOptionIndices(question).includes(optionIndex) && <Badge variant="secondary" className="quiz-editor__correct_01 shrink-0">Correct</Badge>}
                         </li>
                       ))}
                     </ol>

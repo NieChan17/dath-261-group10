@@ -9,14 +9,14 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   assignmentDraftsEqual, createAssignmentDraft, validateAssignmentDraft,
-  type AssignmentDraft, type AssignmentErrors,
+  type AssignmentDraft, type AssignmentErrors, type RubricDraft,
 } from "@/lib/instructor-assignment";
 
 interface LessonAssignmentProps {
   lessonId: string;
   lessonTitle: string;
   value?: AssignmentDraft;
-  onChange: (draft: AssignmentDraft) => void;
+  onChange: (draft: AssignmentDraft | undefined) => void;
   onDirtyChange: (dirty: boolean) => void;
   disabled: boolean;
 }
@@ -26,7 +26,7 @@ const FIELDS = [
   ["description", "Instructions / Requirements", "textarea"],
   ["dueDate", "Deadline (optional, local time)", "datetime-local"],
   ["totalPoints", "Maximum Score (points)", "number"],
-  ["passScore", "Passing Score (%)", "number"],
+  ["passScore", "Passing Score (points)", "number"],
   ["maxFileSizeMb", "Maximum File Size (MB)", "number"],
   ["allowedFileTypes", "Allowed File Extensions", "text"],
 ] as const;
@@ -48,10 +48,17 @@ function AssignmentEditor({ value, lessonTitle, onApply, onClose, onDirtyChange 
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   const requestClose = () => dirty ? setConfirmDiscard(true) : onClose();
+  const addCriterion = () => setDraft((previous) => ({
+    ...previous,
+    rubrics: [...(previous.rubrics ?? []), { id: crypto.randomUUID(), criterionName: "", description: "", maxPoints: "" }],
+  }));
+  const changeCriterion = (id: string, fields: Partial<RubricDraft>) => setDraft((previous) => ({
+    ...previous, rubrics: previous.rubrics?.map((criterion) => criterion.id === id ? { ...criterion, ...fields } : criterion),
+  }));
 
   return (
     <DemoDialog title={value ? "Edit File Assignment" : "Create File Assignment"}
-      description="Local draft only — nothing is saved to the server or sent to students. Reloading or leaving the course discards it."
+      description="Apply assignment and rubric edits to the course draft, then select Save Course Changes."
       onClose={requestClose}>
       <div data-component="AssignmentEditor" className="assignment-editor__container_01 min-w-0 space-y-4">
         <p className="assignment-editor__placement_01 break-words text-sm">Lesson: {lessonTitle.trim() || "Untitled lesson"}</p>
@@ -63,7 +70,8 @@ function AssignmentEditor({ value, lessonTitle, onApply, onClose, onDirtyChange 
           setErrors(nextErrors);
           const first = FIELDS.find(([key]) => nextErrors[key]);
           if (first) document.getElementById(`assignment-${first[0]}`)?.focus();
-          else onApply({ ...draft });
+          else if (nextErrors.rubrics) document.getElementById("assignment-rubrics")?.focus();
+          else onApply({ ...draft, id: draft.id ?? crypto.randomUUID() });
         }}>
           {FIELDS.map(([key, label, type]) => {
             const id = `assignment-${key}`;
@@ -77,9 +85,9 @@ function AssignmentEditor({ value, lessonTitle, onApply, onClose, onDirtyChange 
               },
             };
             const help = key === "dueDate" ? "Uses your browser's timezone. Leave empty for no deadline; past deadlines are allowed when editing."
-              : key === "passScore" ? "Percentage of the maximum score, not a number of points."
+              : key === "passScore" ? "Minimum points to pass. The API accepts values from 0 to 100."
               : key === "allowedFileTypes" ? "Comma-separated, without leading dots: pdf, docx, zip, tar.gz."
-              : key === "maxFileSizeMb" ? "Positive whole MB. File submission limits are not enforced by this local draft."
+              : key === "maxFileSizeMb" ? "Positive whole MB."
               : key === "totalPoints" ? "At least 1 point; fractional scores are allowed."
               : key === "description" ? "Describe what students must submit and how their work will be assessed."
               : "A descriptive name for this lesson's file submission assignment.";
@@ -96,8 +104,29 @@ function AssignmentEditor({ value, lessonTitle, onApply, onClose, onDirtyChange 
               </div>
             );
           })}
+          <fieldset id="assignment-rubrics" tabIndex={-1} className="space-y-3 sm:col-span-2">
+            <legend className="font-medium">Rubric criteria</legend>
+            {errors.rubrics && <p role="alert" className="text-sm text-destructive">{errors.rubrics}</p>}
+            {(draft.rubrics ?? []).map((criterion, index) => (
+              <div key={criterion.id} className="space-y-2 rounded-lg border border-border p-3">
+                <label className="block text-sm" htmlFor={`rubric-name-${criterion.id}`}>Criterion {index + 1} Name</label>
+                <Input id={`rubric-name-${criterion.id}`} value={criterion.criterionName}
+                  onChange={(event) => changeCriterion(criterion.id, { criterionName: event.target.value })} />
+                <label className="block text-sm" htmlFor={`rubric-description-${criterion.id}`}>Description</label>
+                <Input id={`rubric-description-${criterion.id}`} value={criterion.description}
+                  onChange={(event) => changeCriterion(criterion.id, { description: event.target.value })} />
+                <label className="block text-sm" htmlFor={`rubric-points-${criterion.id}`}>Maximum Points</label>
+                <Input id={`rubric-points-${criterion.id}`} type="number" min={0.1} step={0.01} value={criterion.maxPoints}
+                  onChange={(event) => changeCriterion(criterion.id, { maxPoints: event.target.value })} />
+                <Button type="button" variant="outline" size="sm" onClick={() => setDraft((previous) => ({
+                  ...previous, rubrics: previous.rubrics?.filter(({ id }) => id !== criterion.id),
+                }))}>Remove Criterion</Button>
+              </div>
+            ))}
+            <Button type="button" variant="outline" onClick={addCriterion}>Add Criterion</Button>
+          </fieldset>
           <div className="assignment-editor__actions_01 flex flex-col gap-3 sm:col-span-2 sm:flex-row">
-            <Button type="submit">Apply to Local Course Draft</Button>
+            <Button type="submit">Apply to Course Draft</Button>
             <Button type="button" variant="outline" onClick={requestClose}>Cancel</Button>
           </div>
         </form>
@@ -117,6 +146,7 @@ function AssignmentEditor({ value, lessonTitle, onApply, onClose, onDirtyChange 
 
 export function LessonAssignment({ lessonId, lessonTitle, value, onChange, onDirtyChange, disabled }: LessonAssignmentProps) {
   const [open, setOpen] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <Card data-component="LessonAssignment" className="lesson-assignment__container_01 min-w-0 rounded-[15px]">
@@ -127,15 +157,21 @@ export function LessonAssignment({ lessonId, lessonTitle, value, onChange, onDir
         </Button>
       </CardHeader>
       <CardContent className="lesson-assignment__content_01 min-w-0 space-y-2">
-        <p className="lesson-assignment__notice_01 text-xs text-muted-foreground">One assignment per lesson. Local draft only — not saved to a server.</p>
+        <p className="lesson-assignment__notice_01 text-xs text-muted-foreground">One assignment per lesson. Apply edits, then save the course.</p>
         {value ? <div role="status" className="lesson-assignment__summary_01 space-y-1 break-words text-sm">
           <p className="font-semibold">{value.title}</p>
-          <p>{value.totalPoints} points · Pass: {value.passScore}% · Maximum file: {value.maxFileSizeMb} MB</p>
+          <p>{value.totalPoints} points · Pass: {value.passScore} points · Maximum file: {value.maxFileSizeMb} MB</p>
           <p>Allowed: {value.allowedFileTypes}</p>
           <p>{value.dueDate ? `Deadline: ${value.dueDate.replace("T", " ")} (browser local time)` : "No deadline"}</p>
-          <Badge variant="outline">Applied locally — not saved</Badge>
-        </div> : <p className="text-sm text-muted-foreground">No assignment in this lesson draft.</p>}
+          <p>{value.rubrics?.length ?? 0} rubric criteria</p>
+          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => setConfirmRemove(true)}>Remove Assignment</Button>
+        </div> : <p className="text-sm text-muted-foreground">No file assignment for this lesson.</p>}
       </CardContent>
+      {confirmRemove && createPortal(
+        <DemoDialog title="Remove this assignment?" description="Saving the course removes the assignment and its rubric and submissions."
+          onClose={() => setConfirmRemove(false)}>
+          <Button type="button" variant="destructive" onClick={() => { onChange(undefined); setConfirmRemove(false); }}>Remove Assignment</Button>
+        </DemoDialog>, document.body)}
       {open && createPortal(<AssignmentEditor value={value} lessonTitle={lessonTitle} onDirtyChange={onDirtyChange}
         onClose={() => { setOpen(false); requestAnimationFrame(() => triggerRef.current?.focus()); }}
         onApply={(draft) => { onChange(draft); setOpen(false); requestAnimationFrame(() => triggerRef.current?.focus()); }} />, document.body)}
