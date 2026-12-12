@@ -173,7 +173,6 @@ export function CurriculumBuilder({ chapters, onChange, materials, getSavedLesso
                             savedLessonId={getSavedLessonId(lesson.id)}
                             onChange={(material) => onMaterialChange(lesson.id, material)}
                             disabled={disabled}
-                            readOnly
                           />
                         </div>
                         {renderQuizzes({ kind: "lesson", chapterId: chapter.id, lessonId: lesson.id })}

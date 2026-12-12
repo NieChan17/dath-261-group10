@@ -215,7 +215,7 @@ export function MaterialUploader({ lessonId, value, onChange, error, disabled = 
       </div>
 
       {readOnly && <p className="text-sm text-muted-foreground">Saving learning materials is currently unavailable</p>}
-      {readOnly && savedLessonId && <SavedMaterials key={savedLessonId} lessonId={savedLessonId} />}
+      {savedLessonId && <SavedMaterials key={savedLessonId} lessonId={savedLessonId} />}
       {!readOnly && value.method === "empty" && (
         <p className="material-uploader__empty_01 text-xs text-muted-foreground">Optional. Add one file, a URL, or plain text to this lesson.</p>
       )}
@@ -251,7 +251,7 @@ export function MaterialUploader({ lessonId, value, onChange, error, disabled = 
             <div className="material-uploader__selected-file_01 space-y-1 text-sm">
               <p className="material-uploader__file-name_01 break-all font-medium">{value.file.name}</p>
               <p className="material-uploader__file-size_01 text-xs text-muted-foreground">{formatFileSize(value.file.size)} ({value.file.size} bytes)</p>
-              <p className="material-uploader__local-notice_01 font-semibold text-primary">Selected locally — not uploaded</p>
+              <p className="material-uploader__local-notice_01 font-semibold text-primary">Uploads when you save</p>
               {value.hint && <p className="material-uploader__type-hint_01 text-xs text-muted-foreground">{value.hint}</p>}
             </div>
           )}
