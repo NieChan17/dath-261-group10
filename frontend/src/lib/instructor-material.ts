@@ -18,16 +18,12 @@ export type MaterialDraft =
 export type MaterialDrafts = Record<string, MaterialDraft>;
 
 export const EMPTY_MATERIAL: MaterialDraft = { method: "empty" };
-export const ACCEPTED_MATERIAL_FILES = ".mp4,.webm,.pdf,.ppt,.pptx,.doc,.docx";
+export const ACCEPTED_MATERIAL_FILES = ".mp4,.webm,.pdf";
 
 const FILE_FORMATS: Record<string, { type: MaterialType; mime: string }> = {
   mp4: { type: "video", mime: "video/mp4" },
   webm: { type: "video", mime: "video/webm" },
   pdf: { type: "slide", mime: "application/pdf" },
-  ppt: { type: "slide", mime: "application/vnd.ms-powerpoint" },
-  pptx: { type: "slide", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
-  doc: { type: "file", mime: "application/msword" },
-  docx: { type: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
 };
 
 function getExtension(name: string): string {
@@ -80,7 +76,7 @@ export function createFileDraft(file: File): {
   if (file.size === 0) return { error: "Choose a file that is not empty." };
   const extension = getExtension(file.name);
   const format = getFileFormat(extension);
-  if (!format) return { error: "Choose an MP4, WebM, PDF, PPT, PPTX, DOC, or DOCX file." };
+  if (!format) return { error: "Choose an MP4, WebM, or PDF file." };
 
   // Browser MIME metadata and extensions are hints, not verification of file bytes.
   const requiresConfirmation = file.type.trim().toLowerCase() !== format.mime;
