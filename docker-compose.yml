@@ -37,7 +37,7 @@ services:
       UPLOADS_DIR: /app/uploads
       AI_FILE_BASE_DIR: /app/uploads
     volumes:
-      - ./backend/uploads:/app/uploads
+      - backend_uploads:/app/uploads
     networks:
       - edupulse-network
 
@@ -68,7 +68,7 @@ services:
       - "127.0.0.1:${AI_PORT:-8000}:8000"
     volumes:
       - hf_models:/models
-      - ./backend/uploads:/app/uploads:ro
+      - backend_uploads:/app/uploads:ro
     networks:
       - edupulse-network
 
@@ -123,4 +123,5 @@ networks:
 
 volumes:
   postgres_data:
+  backend_uploads:
   hf_models:
