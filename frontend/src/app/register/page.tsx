@@ -462,9 +462,9 @@ export default function RegisterPage() {
               {/* Bottom Sign In Link */}
               <div className="register__footer-link_01 pt-6 text-center text-xs text-[#737686]">
                 Already have an academic account?{" "}
-                {/* <Link href={ROUTES.LOGIN} className="font-bold text-[#2563eb] hover:underline"> */}
+                {/* <Link href={ROUTES.PORTAL} className="font-bold text-[#2563eb] hover:underline"> */}
                 <Link
-                  href={ROUTES.PORTAL}
+                  href={ROUTES.LOGIN}
                   className="font-bold text-[#2563eb] hover:underline"
                 >
                   Sign in

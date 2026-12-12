@@ -319,7 +319,6 @@ export function Header() {
                 </>
               ) : (
                 <>
-                  {/*
                   {pathname !== ROUTES.LOGIN && (
                     <Link
                       href={ROUTES.LOGIN}
@@ -328,7 +327,7 @@ export function Header() {
                       Sign In
                     </Link>
                   )}
-                  */}
+                  {/*
                   {pathname !== ROUTES.PORTAL && pathname !== ROUTES.LOGIN && (
                     <Link
                       href={ROUTES.PORTAL}
@@ -337,6 +336,7 @@ export function Header() {
                       Sign In
                     </Link>
                   )}
+                  */}
                   <Link
                     href={ROUTES.REGISTER}
                     className="header__register-btn_01 px-3.5 py-1.5 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all active:scale-95"
