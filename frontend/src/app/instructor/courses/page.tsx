@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { InstructorCourseCard } from "@/components/instructor/instructor-course-card";
+import { InstructorCourseList } from "@/components/instructor/instructor-course-list";
 import { Button } from "@/components/ui/button";
-import { MOCK_INSTRUCTOR_COURSES } from "@/lib/mock-instructor-courses";
 
 export default function InstructorCoursesPage() {
   return (
@@ -23,11 +22,8 @@ export default function InstructorCoursesPage() {
         </div>
         <section
           aria-labelledby="instructor-course-list-title"
-          className="instructor-course-list__grid_01 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
         >
-          {MOCK_INSTRUCTOR_COURSES.map((course) => (
-            <InstructorCourseCard key={course.id} course={course} />
-          ))}
+          <InstructorCourseList />
         </section>
       </div>
     </div>

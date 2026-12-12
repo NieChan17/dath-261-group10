@@ -2,16 +2,15 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { SubmissionFilterForm } from "./submission-filters";
-import { SubmissionDraftIndicator } from "./submission-draft-indicator";
 import { SubmissionStatusBadge } from "./submission-shared";
 import {
   filterSubmissions, formatSubmissionDate, submissionDetailHref, SUBMISSION_TYPE_LABELS, type SubmissionFilters,
 } from "@/lib/instructor-submission-view";
-import type { InstructorSubmission } from "@/types/submission";
+import type { AssignmentReview } from "@/lib/instructor-submissions";
 import { formatGradeScore } from "@/lib/instructor-grading";
 
 export function SubmissionList({ submissions, filters }: {
-  submissions: readonly InstructorSubmission[];
+  submissions: readonly AssignmentReview[];
   filters: SubmissionFilters;
 }) {
   const visible = filterSubmissions(submissions, filters);
@@ -24,6 +23,7 @@ export function SubmissionList({ submissions, filters }: {
           </Link>
           <h1 className="submission-list__title_01 font-display text-2xl font-bold tracking-tight sm:text-3xl">Submissions</h1>
           <p className="submission-list__description_01 text-sm text-muted-foreground">Review student work and recorded grades across your courses.</p>
+          <p className="text-sm text-muted-foreground">This list shows file assignments. A quiz submission can be reviewed by its ID. The backend does not provide an instructor list of quiz attempts or sandbox code submissions.</p>
         </header>
         <SubmissionFilterForm submissions={submissions} filters={filters} />
         <section aria-labelledby="submission-results-title" className="submission-list__results_01 space-y-4">
@@ -61,18 +61,17 @@ export function SubmissionList({ submissions, filters }: {
                         </div>
                         <div className="submission-list__attempt_01">
                           <dt className="submission-list__label_04 text-xs text-muted-foreground">Attempt</dt>
-                          <dd className="submission-list__value_04">{submission.attemptNumber}</dd>
+                          <dd className="submission-list__value_04">{submission.attemptNumber ?? "Unavailable"}</dd>
                         </div>
                       </dl>
-                      <SubmissionDraftIndicator submissionId={submission.id} />
                       <div className="submission-list__footer_01 mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
                         <p className="submission-list__score_01 text-sm font-semibold">
                           {submission.grading.score === null ? "Not graded" : `Score: ${formatGradeScore(submission.grading.score)} / ${formatGradeScore(submission.assessment.maxScore)}`}
                         </p>
                         <Button asChild variant="outline" size="sm">
                           <Link
-                            href={submissionDetailHref(submission.id, filters)}
-                            aria-label={`Review ${submission.student.fullName}'s ${submission.assessment.title}, attempt ${submission.attemptNumber}`}
+                            href={submissionDetailHref(submission.id, filters, submission.assessment.id)}
+                            aria-label={`Review ${submission.student.fullName}'s ${submission.assessment.title}`}
                           >Review</Link>
                         </Button>
                       </div>

@@ -17,12 +17,17 @@ export interface QuizSettingsDraft {
   gradingMethod: GradingMethod;
 }
 
+export type QuestionType = "multiple_choice" | "single_choice" | "true_false" | "multiple_answers";
+
 export type QuestionDraft = Omit<Question, "options" | "points"> & {
-  options: [string, string, string, string];
+  options: string[];
   points: string;
+  questionType?: QuestionType;
+  correctOptionIndices?: number[];
 };
 
 export type InstructorQuizDraft = Pick<Quiz, "id" | "courseId" | "title"> & {
+  defaultPoints?: string;
   placement: QuizPlacement;
   settings: QuizSettingsDraft;
   questions: QuestionDraft[];
@@ -34,6 +39,11 @@ export function createQuestionDraft(): QuestionDraft {
   return {
     id: crypto.randomUUID(), prompt: "", options: ["", "", "", ""], points: "1", explanation: "",
   };
+}
+
+export function selectedOptionIndices(question: Pick<QuestionDraft, "questionType" | "correctOptionIndex" | "correctOptionIndices">): number[] {
+  if (question.questionType === "multiple_answers") return question.correctOptionIndices ?? [];
+  return question.correctOptionIndex === undefined ? [] : [question.correctOptionIndex];
 }
 
 export function createQuizDraft(courseId: string, placement: QuizPlacement): InstructorQuizDraft {
@@ -55,7 +65,11 @@ export function cloneQuizDraft(draft: InstructorQuizDraft): InstructorQuizDraft 
     ...draft,
     placement: { ...draft.placement },
     settings: { ...draft.settings },
-    questions: draft.questions.map((question) => ({ ...question, options: [...question.options] })),
+    questions: draft.questions.map((question) => ({
+      ...question,
+      options: [...question.options],
+      correctOptionIndices: question.correctOptionIndices?.slice(),
+    })),
   };
 }
 
@@ -66,15 +80,19 @@ export function sameQuizPlacement(a: QuizPlacement, b: QuizPlacement): boolean {
 }
 
 export function quizDraftsEqual(a: InstructorQuizDraft, b: InstructorQuizDraft): boolean {
-  if (a.id !== b.id || a.courseId !== b.courseId || a.title !== b.title || !sameQuizPlacement(a.placement, b.placement)) return false;
+  if (a.defaultPoints !== b.defaultPoints || a.id !== b.id || a.courseId !== b.courseId || a.title !== b.title || !sameQuizPlacement(a.placement, b.placement)) return false;
   const settingKeys: (keyof QuizSettingsDraft)[] = [
     "timeLimitMinutes", "availableFrom", "availableUntil", "unlimitedAttempts", "maxAttempts", "gradingMethod",
   ];
   if (settingKeys.some((key) => a.settings[key] !== b.settings[key])) return false;
   return a.questions.length === b.questions.length && a.questions.every((question, index) => {
     const other = b.questions[index];
+    const selected = selectedOptionIndices(question);
+    const otherSelected = selectedOptionIndices(other);
     return question.id === other.id && question.prompt === other.prompt && question.points === other.points &&
-      question.explanation === other.explanation && question.correctOptionIndex === other.correctOptionIndex &&
+      question.questionType === other.questionType &&
+      question.explanation === other.explanation &&
+      selected.length === otherSelected.length && selected.every((option) => otherSelected.includes(option)) &&
       question.options.length === other.options.length && question.options.every((option, optionIndex) => option === other.options[optionIndex]);
   });
 }
@@ -101,6 +119,33 @@ function positiveNumber(value: string): boolean {
   return value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) > 0;
 }
 
+export function validPoints(value: string): boolean {
+  const n = Number(value);
+  return value.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 999999.99 && Number(n.toFixed(2)) === n;
+}
+
+export function questionWarning(q: QuestionDraft): string {
+  if (!q.prompt.trim()) return "Missing question text";
+  const selected = selectedOptionIndices(q);
+  if (selected.some((index) => !q.options[index]?.trim())) return "The correct answer is empty";
+  const empty = q.options.findIndex(option => !option.trim());
+  if (empty >= 0) return "Missing text for option " + "ABCD"[empty];
+  if (q.questionType === "multiple_answers") {
+    if (selected.length < 2) return "Select at least two correct answers";
+    if (selected.some((index) => q.options[index].includes(","))) return "Correct answers must not contain commas";
+  } else if (!selected.length) return "No correct answer selected";
+  return validPoints(q.points) ? "" : "Invalid points";
+}
+
+export function reorderQuestions(questions: QuestionDraft[], source: string, target: string) {
+  const from = questions.findIndex(q => q.id === source);
+  const to = questions.findIndex(q => q.id === target);
+  if (from < 0 || to < 0 || from === to) return questions;
+  const sorted = [...questions];
+  sorted.splice(to, 0, ...sorted.splice(from, 1));
+  return sorted;
+}
+
 function localDateTime(value: string): number | undefined {
   const match = /^(\d{4,})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(value);
   if (!match) return undefined;
@@ -119,12 +164,42 @@ function localDateTime(value: string): number | undefined {
   return date.getTime();
 }
 
+export function validateQuestionDraft(question: Omit<QuestionDraft, "id">): QuizErrors {
+  const errors: QuizErrors = {};
+  if (!question.prompt.trim()) errors.prompt = "Enter a question.";
+  const optionCount = question.questionType === "true_false" ? 2 : 4;
+  if (question.options.length !== optionCount) errors.options = question.questionType === "true_false"
+    ? "True/false questions must have exactly two answer options."
+    : "Other questions must have exactly four answer options.";
+  const optionValues = question.options.map((option) => option.trim().toLowerCase());
+  if (optionValues.every(Boolean) && new Set(optionValues).size !== optionValues.length) {
+    errors.correct = "Use distinct answer options.";
+  }
+  for (let index = 0; index < optionCount; index += 1) {
+    if (!optionValues[index]) errors[`options-${index}`] = "Enter an answer option.";
+  }
+  const selected = selectedOptionIndices(question);
+  const validSelection = selected.every((index) => Number.isInteger(index) && index >= 0 && index < optionCount);
+  const distinct = new Set(selected).size;
+  if (question.questionType === "multiple_answers") {
+    if (!validSelection || distinct < 2 || distinct !== selected.length) {
+      errors.correct = "Choose at least two correct answers.";
+    } else if (selected.some((index) => question.options[index]?.includes(","))) {
+      errors.correct = "Remove commas from the selected answers.";
+    }
+  } else if (!validSelection || selected.length !== 1) {
+    errors.correct = "Choose one correct answer.";
+  }
+  if (!validPoints(question.points)) errors.points = "Enter a value from 0 to 999999.99 with up to two decimal places.";
+  return errors;
+}
+
 export function validateQuizDraft(draft: InstructorQuizDraft): QuizErrors {
   const errors: QuizErrors = {};
   const settings = draft.settings;
   if (!draft.title.trim()) errors["quiz-title"] = "Enter a quiz title.";
-  if (!positiveNumber(settings.timeLimitMinutes) || !Number.isSafeInteger(Number(settings.timeLimitMinutes))) {
-    errors["quiz-time-limit"] = "Enter a positive whole number of minutes.";
+  if (settings.timeLimitMinutes && (!positiveNumber(settings.timeLimitMinutes) || !Number.isSafeInteger(Number(settings.timeLimitMinutes)))) {
+    errors["quiz-time-limit"] = "Enter a positive whole number of minutes or leave blank.";
   }
   if (!settings.unlimitedAttempts && (!positiveNumber(settings.maxAttempts) || !Number.isSafeInteger(Number(settings.maxAttempts)))) {
     errors["quiz-max-attempts"] = "Enter a positive whole number of attempts.";
@@ -137,14 +212,9 @@ export function validateQuizDraft(draft: InstructorQuizDraft): QuizErrors {
   if (from !== undefined && until !== undefined && until <= from) errors["quiz-available-until"] = "The end must be after the start.";
   if (!draft.questions.length) errors["quiz-questions"] = "Add at least one question.";
   for (const question of draft.questions) {
-    if (!question.prompt.trim()) errors[`${question.id}-prompt`] = "Enter a question.";
-    if (question.options.length !== 4) errors["quiz-questions"] = "Each question must have exactly four answer options.";
-    for (let index = 0; index < 4; index += 1) {
-      if (!question.options[index]?.trim()) errors[`${question.id}-options-${index}`] = "Enter an answer option.";
+    for (const [field, message] of Object.entries(validateQuestionDraft(question))) {
+      errors[field === "options" ? "quiz-questions" : `${question.id}-${field}`] = message;
     }
-    if (typeof question.correctOptionIndex !== "number" || !Number.isInteger(question.correctOptionIndex) ||
-        question.correctOptionIndex < 0 || question.correctOptionIndex > 3) errors[`${question.id}-correct`] = "Choose one correct answer.";
-    if (!positiveNumber(question.points)) errors[`${question.id}-points`] = "Enter a positive, finite point value.";
   }
   return errors;
 }

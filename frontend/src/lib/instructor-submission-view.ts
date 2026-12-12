@@ -13,6 +13,7 @@ export const SUBMISSION_TYPE_LABELS: Record<InstructorSubmission["type"], string
 };
 
 export type SubmissionSearchParams = Record<string, string | string[] | undefined>;
+export type SubmissionFilterOption = Pick<InstructorSubmission, "course" | "assessment">;
 
 export interface SubmissionFilters {
   course: string;
@@ -23,7 +24,7 @@ export interface SubmissionFilters {
 
 export function readSubmissionFilters(
   params: SubmissionSearchParams,
-  submissions: readonly InstructorSubmission[],
+  submissions: readonly SubmissionFilterOption[],
 ): SubmissionFilters {
   const first = (key: string) => {
     const value = params[key];
@@ -40,7 +41,10 @@ export function readSubmissionFilters(
   };
 }
 
-export function filterSubmissions(submissions: readonly InstructorSubmission[], filters: SubmissionFilters): InstructorSubmission[] {
+export function filterSubmissions<T extends SubmissionFilterOption & Pick<InstructorSubmission, "id" | "student" | "submittedAt"> & { grading: { status: SubmissionStatus } }>(
+  submissions: readonly T[],
+  filters: SubmissionFilters,
+): T[] {
   const query = filters.q.trim().toLowerCase();
   return submissions.filter((submission) =>
     (!filters.course || submission.course.id === filters.course) &&
@@ -50,12 +54,13 @@ export function filterSubmissions(submissions: readonly InstructorSubmission[], 
   ).sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt) || a.id.localeCompare(b.id));
 }
 
-function filterQuery(filters: SubmissionFilters): string {
+function filterQuery(filters: SubmissionFilters, assignmentId?: string): string {
   const params = new URLSearchParams();
   if (filters.course) params.set("course", filters.course);
   if (filters.assessment) params.set("assessment", filters.assessment);
   if (filters.status) params.set("status", filters.status);
   if (filters.q) params.set("q", filters.q);
+  if (assignmentId) params.set("assignmentId", assignmentId);
   const query = params.toString();
   return query ? `?${query}` : "";
 }
@@ -64,8 +69,8 @@ export function submissionListHref(filters: SubmissionFilters): string {
   return `/instructor/submissions${filterQuery(filters)}`;
 }
 
-export function submissionDetailHref(id: string, filters: SubmissionFilters): string {
-  return `/instructor/submissions/${encodeURIComponent(id)}/grade${filterQuery(filters)}`;
+export function submissionDetailHref(id: string, filters: SubmissionFilters, assignmentId?: string): string {
+  return `/instructor/submissions/${encodeURIComponent(id)}/grade${filterQuery(filters, assignmentId)}`;
 }
 
 export function formatSubmissionDate(timestamp: string): string {
