@@ -229,7 +229,7 @@ export default function RegisterPage() {
                 </p>
               </div>
 
-              {/* SSO Buttons */}
+              {/* SSO Buttons & Divider hidden (OAuth2 not enabled in current release)
               <div className="register__sso-group_01 grid grid-cols-1 sm:grid-cols-2 gap-3 pb-6">
                 <button
                   type="button"
@@ -271,7 +271,6 @@ export default function RegisterPage() {
                 </button>
               </div>
 
-              {/* Divider */}
               <div className="register__divider-wrapper_01 relative pb-6 flex items-center justify-center">
                 <div className="absolute inset-0 flex items-center">
                   <div className="w-full border-t border-[#e2e8f0]" />
@@ -280,6 +279,7 @@ export default function RegisterPage() {
                   Or register with academic / work email
                 </span>
               </div>
+              */}
 
               {/* Main Form */}
               <form onSubmit={handleSubmit} className="register__form_01 space-y-4">
@@ -462,8 +462,9 @@ export default function RegisterPage() {
               {/* Bottom Sign In Link */}
               <div className="register__footer-link_01 pt-6 text-center text-xs text-[#737686]">
                 Already have an academic account?{" "}
+                {/* <Link href={ROUTES.LOGIN} className="font-bold text-[#2563eb] hover:underline"> */}
                 <Link
-                  href={ROUTES.LOGIN}
+                  href={ROUTES.PORTAL}
                   className="font-bold text-[#2563eb] hover:underline"
                 >
                   Sign in

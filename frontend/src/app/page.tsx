@@ -112,6 +112,7 @@ export default function LearnerDashboardPage() {
   const [selectedCategory, setSelectedCategory] = React.useState("All");
   const [sortMode, setSortMode] = React.useState<SortMode>("relevant");
   const [isAuthChecking, setIsAuthChecking] = React.useState(true);
+  const [isDataLoading, setIsDataLoading] = React.useState(true);
 
   // Prototype & server-session role guard: keep Instructor/Admin isolated from Learner flow
   React.useEffect(() => {
@@ -237,6 +238,8 @@ export default function LearnerDashboardPage() {
         }
       } catch {
         // Keep demo fallback courses intact when backend is unavailable
+      } finally {
+        if (active) setIsDataLoading(false);
       }
     }
 
@@ -271,7 +274,8 @@ export default function LearnerDashboardPage() {
     );
   };
 
-  if (isAuthChecking) {
+  /* if (isAuthChecking) { */
+  if (isAuthChecking || isDataLoading) {
     return (
       <div className="flex min-h-[calc(100vh-8rem)] items-center justify-center bg-[#f8f9ff]">
         <div className="flex items-center gap-2 text-xs text-[#737686]">

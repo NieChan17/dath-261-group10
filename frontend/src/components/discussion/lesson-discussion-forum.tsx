@@ -189,6 +189,7 @@ export function LessonDiscussionForum({
   currentUser = null,
   onThreadsCountChange,
 }: LessonDiscussionForumProps = {}) {
+  /*
   const [threads, setThreads] = React.useState<UiDiscussionThread[]>(INITIAL_THREADS);
   const [dataSource, setDataSource] = React.useState<"api" | "demo">("demo");
   const [isLoading, setIsLoading] = React.useState(false);
@@ -196,6 +197,20 @@ export function LessonDiscussionForum({
   const [page, setPage] = React.useState(1);
   const [totalPages, setTotalPages] = React.useState(1);
   const [totalCount, setTotalCount] = React.useState<number>(INITIAL_THREADS.length);
+  */
+  const [threads, setThreads] = React.useState<UiDiscussionThread[]>(() =>
+    isUuid(lessonId) ? [] : INITIAL_THREADS,
+  );
+  const [dataSource, setDataSource] = React.useState<"api" | "demo">(() =>
+    isUuid(lessonId) ? "api" : "demo",
+  );
+  const [isLoading, setIsLoading] = React.useState<boolean>(() => isUuid(lessonId));
+  const [actionError, setActionError] = React.useState<string | null>(null);
+  const [page, setPage] = React.useState(1);
+  const [totalPages, setTotalPages] = React.useState(1);
+  const [totalCount, setTotalCount] = React.useState<number>(() =>
+    isUuid(lessonId) ? 0 : INITIAL_THREADS.length,
+  );
 
   const [isComposerOpen, setIsComposerOpen] = React.useState(false);
   const [activeFilter, setActiveFilter] = React.useState<
@@ -1000,6 +1015,7 @@ export function LessonDiscussionForum({
             <span className="font-semibold text-[#0b1c30]">
               {filteredThreads.length} Discussions
             </span>
+            {/*
             <span>&bull;</span>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -1019,6 +1035,7 @@ export function LessonDiscussionForum({
                   : "Demo Preview Mode"}
               </span>
             </span>
+            */}
             {dataSource === "demo" && (
               <button
                 type="button"

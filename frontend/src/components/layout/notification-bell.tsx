@@ -254,15 +254,7 @@ export function NotificationBell({ isAuthenticated = false, allowDemoFallback = 
               <span className="font-display text-sm font-bold text-[#0b1c30]">
                 Notifications
               </span>
-              {dataSource && <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                  dataSource === "api"
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-slate-100 text-[#434655]"
-                }`}
-              >
-                {dataSource === "api" ? "Live" : "Demo"}
-              </span>}
+              
             </div>
             <button
               type="button"

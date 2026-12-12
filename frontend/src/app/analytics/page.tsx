@@ -132,11 +132,25 @@ export default function AnalyticsPage() {
     >
       <div className="learner-analytics__content_01 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 space-y-6">
         <div className="learner-analytics__header_01 flex flex-wrap items-center justify-between gap-4">
+          {/*
           <div className="space-y-1">
             <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-[#0b1c30]">
               Learning Analytics &amp; Telemetry
             </h1>
             <p className="text-xs text-[#737686]">
+              Progress velocity across enrolled courses, completed lessons, and sandbox evaluations.
+            </p>
+          </div>
+          */}
+          <div className="space-y-1.5">
+            <div className="learner-analytics__eyebrow_01 flex items-center gap-2 text-xs font-bold text-[#2563eb] uppercase tracking-wider">
+              <TrendingUp className="h-4 w-4" />
+              <span>Performance &amp; Progress Insights</span>
+            </div>
+            <h1 className="learner-analytics__title_01 font-display text-3xl font-extrabold text-[#0b1c30] tracking-tight">
+              Learning Analytics &amp; Telemetry
+            </h1>
+            <p className="learner-analytics__desc_01 text-xs text-[#737686] max-w-2xl leading-relaxed">
               Progress velocity across enrolled courses, completed lessons, and sandbox evaluations.
             </p>
           </div>
