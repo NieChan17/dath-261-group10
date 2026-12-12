@@ -1,8 +1,9 @@
 import json
 import time
 from collections.abc import Iterator
+from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
 from . import ingest
@@ -71,6 +72,28 @@ def _sse(event: str, payload: dict) -> str:
 def create_ingest_job(req: IngestRequest, background: BackgroundTasks) -> dict:
     job_id = ingest.create_job(req.material_id)
     background.add_task(ingest.run_job, job_id, req.material_id, req.course_id, req.lesson_id, req.type, req.file_url)
+    return ingest.get_job(job_id)
+
+
+@router.post("/ingest/file", response_model=IngestJob, status_code=status.HTTP_202_ACCEPTED)
+async def create_file_ingest_job(
+    request: Request,
+    background: BackgroundTasks,
+    material_id: str = Query(min_length=1, max_length=128),
+    course_id: str = Query(min_length=1, max_length=128),
+    type: Literal["slides", "notes", "transcript"] = Query(),
+    lesson_id: str | None = Query(default=None, max_length=128),
+) -> dict:
+    limit = get_settings().max_download_mb * 1024 * 1024
+    data = bytearray()
+    async for block in request.stream():
+        data.extend(block)
+        if len(data) > limit:
+            raise HTTPException(status_code=413, detail="File exceeds MAX_DOWNLOAD_MB")
+    if not data:
+        raise HTTPException(status_code=422, detail="Request body is empty")
+    job_id = ingest.create_job(material_id)
+    background.add_task(ingest.run_job, job_id, material_id, course_id, lesson_id, type, data=bytes(data))
     return ingest.get_job(job_id)
 
 

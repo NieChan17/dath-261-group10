@@ -12,7 +12,7 @@ Related issues: #115 (chunking and ingestion), #117 (retrieval guardrails and ou
 ## Architecture
 
 ```text
-Instructor upload ──> NestJS ──POST /ingest──> ai-service ──parse, chunk, embed──> material_embedding (pgvector)
+Instructor upload ──> NestJS ──POST /ingest/file──> ai-service ──parse, chunk, embed──> material_embedding (pgvector)
 Student question  ──> NestJS ──POST /ask────> ai-service ──hybrid search──> SSE: token / citation / done
                       (JWT + enrollment check)                            └─> query_audit_log
 ```
@@ -93,6 +93,7 @@ the CLI (`python -m app.cli ingest ...`) reads local files directly and does not
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/ingest` | Queue ingestion of `{material_id, course_id, lesson_id, type, file_url}`; returns a job (`202`) |
+| `POST` | `/ingest/file` | Same as `/ingest`, but the file bytes are the request body and the other fields are query parameters; used by the backend upload |
 | `GET` | `/ingest/{job_id}` | Job status: `queued`, `processing`, `ready`, `failed` |
 | `DELETE` | `/materials/{material_id}` | Remove every chunk of a hidden or deleted material |
 | `POST` | `/search` | Retrieval only, for debugging and evaluation |

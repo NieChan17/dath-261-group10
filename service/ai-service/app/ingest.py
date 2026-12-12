@@ -102,11 +102,18 @@ def get_job(job_id: str) -> dict | None:
 
 
 def run_job(
-    job_id: str, material_id: str, course_id: str, lesson_id: str | None, source_type: SourceType, file_url: str
+    job_id: str,
+    material_id: str,
+    course_id: str,
+    lesson_id: str | None,
+    source_type: SourceType,
+    file_url: str | None = None,
+    data: bytes | None = None,
 ) -> None:
     _update_job(job_id, status="processing")
     try:
-        data = load_bytes(file_url)
+        if data is None:
+            data = load_bytes(file_url)
         count = ingest_material(material_id, course_id, lesson_id, source_type, data)
     except Exception as exc:
         _update_job(job_id, status="failed", error=str(exc))
