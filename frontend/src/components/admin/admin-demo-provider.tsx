@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+/* import Link from "next/link"; */
 import { usePathname } from "next/navigation";
+/*
 import {
   LayoutDashboard,
   Users,
@@ -10,6 +11,7 @@ import {
   Flag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+*/
 import { ROUTES } from "@/lib/constants";
 import { adminDemoReducer, type AdminDemoAction } from "@/lib/admin-demo";
 import { createAdminDemo } from "@/lib/mock-admin-data";
@@ -25,12 +27,14 @@ export function useAdminDemo() {
   if (!context) throw new Error("Admin demo must be inside its provider");
   return context;
 }
+/*
 const navigation = [
   { label: "Overview", href: ROUTES.ADMIN.OVERVIEW, icon: LayoutDashboard },
   { label: "Users", href: ROUTES.ADMIN.USERS, icon: Users },
   { label: "Courses", href: ROUTES.ADMIN.COURSES, icon: BookOpen },
   { label: "Content Reports", href: ROUTES.ADMIN.REPORTS, icon: Flag },
 ];
+*/
 export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = React.useReducer(
     adminDemoReducer,
@@ -54,8 +58,9 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
       `}</style>
       <div
         data-component="AdminDemoProvider"
-        className="admin-demo__container_01 mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8"
+        className="admin-demo__container_01 space-y-6"
       >
+        {/*
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -86,6 +91,7 @@ export function AdminDemoProvider({ children }: { children: React.ReactNode }) {
             </Button>
           ))}
         </nav>
+        */}
         <p
           role="status"
           aria-live="polite"

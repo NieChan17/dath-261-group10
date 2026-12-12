@@ -9,10 +9,15 @@ import { CreateLessonDto } from './dto/create-lesson.dto';
 import { UpdateLessonDto } from './dto/update-lesson.dto';
 import { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { Role } from '../../common/constants/roles.enum';
+import { MaterialsService } from '../materials/materials.service';
+import { toPublicMaterialUrl } from '../materials/materials-storage.service';
 
 @Injectable()
 export class LessonsService {
-  constructor(private db: DatabaseService) {}
+  constructor(
+    private db: DatabaseService,
+    private readonly materialsService?: MaterialsService,
+  ) {}
 
   private async verifySectionOwnership(sectionId: string, currentUser: CurrentUserPayload) {
     const res = await this.db.queryOne(
@@ -137,8 +142,10 @@ export class LessonsService {
         materials: materials.map((m) => ({
           id: m.id,
           type: m.type,
-          fileUrl: m.file_url,
+          /* Previous: fileUrl: m.file_url, */
+          fileUrl: toPublicMaterialUrl(m.id, m.file_url),
           hasTranscript: !!m.transcript,
+          transcript: m.transcript,
           durationSeconds: m.duration_seconds,
         })),
         quiz: quiz
@@ -193,6 +200,10 @@ export class LessonsService {
     }
 
     await this.verifySectionOwnership(lesson.section_id, currentUser);
+
+    if (this.materialsService) {
+      await this.materialsService.cleanupForLesson(id);
+    }
 
     await this.db.query('DELETE FROM lessons WHERE id = $1', [id]);
 

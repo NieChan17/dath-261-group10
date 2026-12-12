@@ -16,6 +16,7 @@ import { DiscussionsModule } from './modules/discussions/discussions.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { SandboxModule } from './modules/sandbox/sandbox.module';
 import { AiModule } from './modules/ai/ai.module';
+import { MaterialsModule } from './modules/materials/materials.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AppController } from './app.controller';
@@ -47,6 +48,7 @@ import { AppController } from './app.controller';
     ReportsModule,
     SandboxModule,
     AiModule,
+    MaterialsModule,
   ],
   controllers: [AppController],
   providers: [

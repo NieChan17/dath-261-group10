@@ -24,7 +24,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = React.useState(false);
   const [engineeringFocus, setEngineeringFocus] = React.useState<
     "learner" | "researcher" | "systems"
-  >("researcher");
+  >(/* "researcher" */ "learner");
   const [fullName, setFullName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");

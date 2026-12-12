@@ -8,7 +8,8 @@ def parse_pdf_slides(data: bytes) -> list[Chunk]:
     chunks: list[Chunk] = []
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         for number, page in enumerate(doc, start=1):
-            text = page.get_text("text").strip()
+            # Previous: text = page.get_text("text").strip()
+            text = page.get_text("text").replace("\x00", "").strip()
             if not text:
                 continue
             title = next((line.strip() for line in text.splitlines() if line.strip()), None)

@@ -67,6 +67,14 @@ export function Header() {
     };
   }, [pathname]);
 
+  React.useEffect(() => {
+    const handleOpenAiDrawer = () => setIsAiDrawerOpen(true);
+    window.addEventListener("edupulse:open-ai-drawer", handleOpenAiDrawer);
+    return () => {
+      window.removeEventListener("edupulse:open-ai-drawer", handleOpenAiDrawer);
+    };
+  }, []);
+
   const handleLogout = async () => {
     try {
       await logoutUser();

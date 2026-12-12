@@ -49,6 +49,10 @@ def load_bytes(file_url: str) -> bytes:
     raise IngestError(f"Unsupported file_url scheme: {parsed.scheme or '(none)'}")
 
 
+def _sanitize_text(value: str | None) -> str | None:
+    return value.replace("\x00", "") if value is not None else None
+
+
 def ingest_material(
     material_id: str, course_id: str, lesson_id: str | None, source_type: SourceType, data: bytes
 ) -> int:
@@ -56,15 +60,16 @@ def ingest_material(
     if not chunks:
         raise IngestError("No extractable text found in the material")
 
+    sanitized_contents = [_sanitize_text(chunk.content) or "" for chunk in chunks]
     embedder = get_embedder()
-    vectors = embedder.encode([chunk.content for chunk in chunks])
+    vectors = embedder.encode(sanitized_contents)
     rows = [
         (
-            material_id, course_id, lesson_id, index, chunk.source_type, chunk.content,
-            chunk.slide_no, chunk.page_no, chunk.ts_start, chunk.ts_end, chunk.heading_path,
+            material_id, course_id, lesson_id, index, chunk.source_type, content,
+            chunk.slide_no, chunk.page_no, chunk.ts_start, chunk.ts_end, _sanitize_text(chunk.heading_path),
             vector, embedder.model_name,
         )
-        for index, (chunk, vector) in enumerate(zip(chunks, vectors))
+        for index, (chunk, content, vector) in enumerate(zip(chunks, sanitized_contents, vectors))
     ]
     with connection() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM material_embedding WHERE material_id = %s", (material_id,))
