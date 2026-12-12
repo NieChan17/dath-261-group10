@@ -235,13 +235,14 @@ async function upsertEnrollment(
     studentId: string;
     courseId: string;
     status: 'active' | 'completed' | 'cancelled' | 'suspended';
+    enrolledDaysAgo?: number;
   },
 ): Promise<string> {
   await client.query(
     `INSERT INTO enrollments (id, student_id, course_id, status, enrolled_at)
-     VALUES ($1, $2, $3, $4, NOW())
+     VALUES ($1, $2, $3, $4, NOW() - make_interval(days => $5))
      ON CONFLICT (student_id, course_id) DO NOTHING`,
-    [enrollment.id, enrollment.studentId, enrollment.courseId, enrollment.status],
+    [enrollment.id, enrollment.studentId, enrollment.courseId, enrollment.status, enrollment.enrolledDaysAgo ?? 0],
   );
 
   const existing = await client.query<{ id: string }>(
@@ -523,6 +524,34 @@ export async function runSeed(providedPool?: Pool): Promise<SeedSummary> {
       isPublished: false,
     });
 
+    const co2003Id = await upsertCourse(client, {
+      id: 'c0200300-0000-0000-0000-000000000001',
+      instructorId: primaryInstructorId,
+      code: 'CO2003',
+      title: 'Data Structures and Algorithms',
+      description:
+        'Lists, stacks, queues, trees, hashing, sorting, and algorithm complexity, with an AI teaching assistant grounded in the course materials.',
+      thumbnailUrl:
+        'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=960&q=80',
+      category: 'Computer Science',
+      level: 'Beginner',
+      isPublished: true,
+    });
+
+    const co3005Id = await upsertCourse(client, {
+      id: 'c0300500-0000-0000-0000-000000000001',
+      instructorId: primaryInstructorId,
+      code: 'CO3005',
+      title: 'Principles of Programming Languages',
+      description:
+        'Lexical and syntax analysis, type systems, functional programming, and language implementation, with an AI teaching assistant grounded in the course materials.',
+      thumbnailUrl:
+        'https://images.unsplash.com/photo-1515879218367-8466d910aaa4?auto=format&fit=crop&w=960&q=80',
+      category: 'Computer Science',
+      level: 'Intermediate',
+      isPublished: true,
+    });
+
     // 4. Sections and lessons for CO3001, CS4010, and SE4990
     const co3001Sec1 = await upsertSection(client, {
       id: 'a0300101-0000-0000-0000-000000000001',
@@ -608,6 +637,52 @@ export async function runSeed(providedPool?: Pool): Promise<SeedSummary> {
       orderIndex: 1,
     });
 
+    const co2003Sec1 = await upsertSection(client, {
+      id: 'a0200301-0000-0000-0000-000000000001',
+      courseId: co2003Id,
+      title: 'Module 1: Linear Data Structures',
+      orderIndex: 1,
+    });
+    await upsertLesson(client, {
+      id: 'b0200301-0000-0000-0000-000000000001',
+      sectionId: co2003Sec1,
+      title: 'Lesson 1.1: Algorithm Complexity',
+      contentType: 'slides',
+      durationMinutes: 30,
+      orderIndex: 1,
+    });
+    await upsertLesson(client, {
+      id: 'b0200302-0000-0000-0000-000000000001',
+      sectionId: co2003Sec1,
+      title: 'Lesson 1.2: Lists, Stacks and Queues',
+      contentType: 'slides',
+      durationMinutes: 35,
+      orderIndex: 2,
+    });
+
+    const co3005Sec1 = await upsertSection(client, {
+      id: 'a0300501-0000-0000-0000-000000000001',
+      courseId: co3005Id,
+      title: 'Module 1: From Source Code to Syntax Trees',
+      orderIndex: 1,
+    });
+    await upsertLesson(client, {
+      id: 'b0300501-0000-0000-0000-000000000001',
+      sectionId: co3005Sec1,
+      title: 'Lesson 1.1: Lexical Analysis',
+      contentType: 'slides',
+      durationMinutes: 30,
+      orderIndex: 1,
+    });
+    await upsertLesson(client, {
+      id: 'b0300502-0000-0000-0000-000000000001',
+      sectionId: co3005Sec1,
+      title: 'Lesson 1.2: Syntax Analysis',
+      contentType: 'slides',
+      durationMinutes: 35,
+      orderIndex: 2,
+    });
+
     // 5. Quiz & questions on CO3001
     await ensureQuizWithQuestions(
       client,
@@ -659,6 +734,7 @@ export async function runSeed(providedPool?: Pool): Promise<SeedSummary> {
       studentId: primaryStudentId,
       courseId: co3103Id,
       status: 'active',
+      enrolledDaysAgo: 7,
     });
 
     const primaryCo3001EnrollmentId = await upsertEnrollment(client, {
@@ -680,6 +756,22 @@ export async function runSeed(providedPool?: Pool): Promise<SeedSummary> {
       studentId: secondaryStudentId,
       courseId: cs4010Id,
       status: 'active',
+    });
+
+    await upsertEnrollment(client, {
+      id: 'e0200301-0000-0000-0000-000000000001',
+      studentId: primaryStudentId,
+      courseId: co2003Id,
+      status: 'active',
+      enrolledDaysAgo: 30,
+    });
+
+    await upsertEnrollment(client, {
+      id: 'e0300501-0000-0000-0000-000000000001',
+      studentId: primaryStudentId,
+      courseId: co3005Id,
+      status: 'active',
+      enrolledDaysAgo: 30,
     });
 
     await upsertProgressRecord(client, {
@@ -722,8 +814,8 @@ export async function runSeed(providedPool?: Pool): Promise<SeedSummary> {
       skipped: false,
       roles: 3,
       users: accountSpecs.length,
-      courses: 4,
-      enrollments: 4,
+      courses: 6,
+      enrollments: 6,
       quizzes: 1,
       discussions: 1,
     };

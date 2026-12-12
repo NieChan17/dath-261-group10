@@ -215,7 +215,7 @@ export function MaterialUploader({ lessonId, value, onChange, error, disabled = 
       </div>
 
       {readOnly && <p className="text-sm text-muted-foreground">Saving learning materials is currently unavailable</p>}
-      {readOnly && savedLessonId && <SavedMaterials key={savedLessonId} lessonId={savedLessonId} />}
+      {savedLessonId && <SavedMaterials key={savedLessonId} lessonId={savedLessonId} />}
       {!readOnly && value.method === "empty" && (
         <p className="material-uploader__empty_01 text-xs text-muted-foreground">Optional. Add one file, a URL, or plain text to this lesson.</p>
       )}
@@ -239,7 +239,7 @@ export function MaterialUploader({ lessonId, value, onChange, error, disabled = 
             }}
             className={cn("material-uploader__drop-zone_01 space-y-2 rounded-lg border border-dashed border-border p-3", isDragging && !controlsDisabled && "border-primary bg-primary/5")}>
             <p id={`${id}-file-help`} className="material-uploader__file-help_01 text-xs text-muted-foreground">
-              {readOnly ? "File selection is unavailable." : "MP4, WebM, PDF, PPT, PPTX, DOC or DOCX. Drop one file here, or choose it from your device."}
+              {readOnly ? "File selection is unavailable." : "MP4, WebM or PDF. Drop one file here, or choose it from your device."}
             </p>
             <Button type="button" variant="outline" size="sm" disabled={controlsDisabled} onClick={(event) => {
               triggerRef.current = event.currentTarget;
@@ -251,7 +251,7 @@ export function MaterialUploader({ lessonId, value, onChange, error, disabled = 
             <div className="material-uploader__selected-file_01 space-y-1 text-sm">
               <p className="material-uploader__file-name_01 break-all font-medium">{value.file.name}</p>
               <p className="material-uploader__file-size_01 text-xs text-muted-foreground">{formatFileSize(value.file.size)} ({value.file.size} bytes)</p>
-              <p className="material-uploader__local-notice_01 font-semibold text-primary">Selected locally — not uploaded</p>
+              <p className="material-uploader__local-notice_01 font-semibold text-primary">Uploads when you save</p>
               {value.hint && <p className="material-uploader__type-hint_01 text-xs text-muted-foreground">{value.hint}</p>}
             </div>
           )}

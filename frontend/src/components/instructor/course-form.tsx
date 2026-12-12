@@ -19,10 +19,12 @@ import {
   hydrateMaterials,
   materialDraftsEqual,
   pruneMaterials,
+  validateMaterial,
   type MaterialDraft,
   type MaterialDrafts,
 } from "@/lib/instructor-material";
 import { deleteInstructorCourse, setCoursePublication } from "@/lib/api/instructor-courses";
+import { uploadLessonMaterial, type UpsertMaterialPayload } from "@/lib/api/materials";
 import { saveCourse, type CourseWrite } from "./course-data";
 import { createBuilderJournal, curriculumFields, saveCurriculum, serverId, type SaveStep } from "./builder-curriculum";
 import { savedQuizDrafts, type BuilderAssessments } from "./builder-assessment-data";
@@ -348,18 +350,38 @@ export function CourseForm(props: CourseFormProps) {
         setAssessmentSavePending(false);
         setRequiresReloadToReset(false);
       }
+      const savedMaterialIds = new Set<string>();
+      const unindexed: string[] = [];
+      let indexing = false;
+      for (const [lessonId, draft] of Object.entries(preview.materials ?? {})) {
+        if (!hasMaterialContent(draft) || validateMaterial(draft) || materialDraftsEqual({ [lessonId]: draft }, { [lessonId]: initialMaterials[lessonId] ?? EMPTY_MATERIAL })) continue;
+        const payload: UpsertMaterialPayload | undefined =
+          draft.method === "upload" && draft.file && draft.type ? { type: draft.type, file: draft.file } :
+          draft.method === "url" && draft.type ? { type: draft.type, fileUrl: draft.url.trim() } :
+          draft.method === "text" ? { type: "text", transcript: draft.text.trim() } : undefined;
+        if (!payload) continue;
+        const name = draft.method === "upload" && draft.file ? draft.file.name : draft.method === "url" ? draft.url.trim() : "text material";
+        const { data } = await step(`Material “${name}” saved`, () => uploadLessonMaterial(serverId(journal, lessonId), payload));
+        savedMaterialIds.add(lessonId);
+        if (data.aiSync?.status === "queued") indexing = true;
+        if (data.aiSync?.status === "failed") unindexed.push(name);
+        setMaterials((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== lessonId)));
+      }
       if (metadataChanged && !publishingFirst) await persistMetadata();
+      const remainingMaterials = Object.fromEntries(Object.entries(preview.materials ?? {}).filter(([id]) => !savedMaterialIds.has(id)));
       const localOnly = [
-        !materialDraftsEqual(preview.materials ?? {}, initialMaterials) ? "learning materials" : "",
+        !materialDraftsEqual(remainingMaterials, initialMaterials) ? "learning materials" : "",
         requestedQuizzes.some(({ placement }) => placement.kind !== "lesson") ? "course and chapter quizzes" : "",
         requestedQuizzes.some(({ placement, settings, defaultPoints }) => placement.kind === "lesson" &&
           (settings.availableFrom || settings.availableUntil || settings.gradingMethod !== "highest" || defaultPoints)) ? "quiz availability, grading method or default points" : "",
         savedQuizDrafts(requestedQuizzes).some((quiz) => Object.keys(validateQuizDraft(quiz)).length &&
           JSON.stringify(savedQuizzes.find(({ id }) => id === quiz.id)) !== JSON.stringify(quiz)) ? "incomplete lesson quizzes" : "",
       ].filter(Boolean);
-      const saved = structureChanged || assessmentsChanged || metadataChanged;
+      const saved = structureChanged || assessmentsChanged || metadataChanged || savedMaterialIds.size > 0;
       setSavedMessage([
         saved ? "Supported course changes saved." : "No supported changes to save.",
+        indexing ? "Materials were sent to the AI assistant for indexing." : "",
+        unindexed.length ? `The AI assistant could not index: ${unindexed.join(", ")}.` : "",
         localOnly.length ? `Local drafts: ${localOnly.join(", ")}.` : "",
         !preview.isPublished ? "Draft course details are unavailable after reloading." : "",
       ].filter(Boolean).join(" "));
@@ -477,7 +499,7 @@ export function CourseForm(props: CourseFormProps) {
             {mode === "edit" ? "Edit Course" : "Create Course"}
           </h1>
           {mode === "edit" && <p className="course-form__notice_01 text-sm text-muted-foreground">
-            Save Course Changes saves chapters, lessons, lesson quizzes and file assignments with rubrics.
+            Save Course Changes saves chapters, lessons, learning materials, lesson quizzes and file assignments with rubrics.
           </p>}
           {savedMessage && <p role="status" className="text-sm">{savedMessage}</p>}
           {!!saveProgress.length && <ul aria-label="Confirmed saves" className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
@@ -703,7 +725,7 @@ export function CourseForm(props: CourseFormProps) {
                                       <div className="course-form__material-file_01 space-y-1">
                                         <p className="course-form__material-name_01 break-all">{material.file.name}</p>
                                         <p className="course-form__material-size_01 text-muted-foreground">{formatFileSize(material.file.size)} ({material.file.size.toLocaleString()} bytes)</p>
-                                        <Badge variant="outline" className="course-form__local-state_01">Selected locally — not uploaded</Badge>
+                                        <Badge variant="outline" className="course-form__local-state_01">Uploads when you save</Badge>
                                       </div>
                                     ) : material.method === "url" ? (
                                       <div className="course-form__material-url_01 space-y-1">

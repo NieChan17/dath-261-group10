@@ -83,8 +83,8 @@ describe('seed.runner', () => {
       skipped: false,
       roles: 3,
       users: 5,
-      courses: 4,
-      enrollments: 4,
+      courses: 6,
+      enrollments: 6,
       quizzes: 1,
       discussions: 1,
     });
