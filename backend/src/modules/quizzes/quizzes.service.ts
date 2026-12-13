@@ -499,7 +499,8 @@ export class QuizzesService {
 
     if (ctx.max_attempts && usedAttempts >= ctx.max_attempts) {
       throw new BadRequestException(
-        `Bạn đã hết số lần làm bài quy định (${ctx.max_attempts} lần)`,
+        /* `Bạn đã hết số lần làm bài quy định (${ctx.max_attempts} lần)`, */
+        `You have reached the maximum number of allowed attempts (${ctx.max_attempts})`,
       );
     }
 

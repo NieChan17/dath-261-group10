@@ -47,7 +47,8 @@ const PORTALS: PortalCardConfig[] = [
     title: "Learner Portal",
     description: "Explore computer science curricula, solve interactive code challenges, and collaborate with peers.",
     href: ROUTES.HOME,
-    requiresServerAuth: false,
+    /* requiresServerAuth: false, */
+    requiresServerAuth: true,
     allowedServerRoles: ["student"],
     buttonText: "Enter Learner Portal",
     icon: GraduationCap,
