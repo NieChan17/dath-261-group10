@@ -5,7 +5,6 @@
 > **Advanced Components:** Track 1 (Grounded AI Tutor with Hybrid RRF + Cosine Guardrail) & Isolated Code Execution Sandbox (Docker `cgroups v2`)  
 > **Target Duration:** ~4 minutes 00 seconds – 4 minutes 30 seconds (strictly under 5 minutes)  
 > **Language Policy:** Strictly English (per Syllabus Section 8.1.1)  
-> **Backup Video:** `demo/edupulse-demo.webm` (recorded 1:1 with this script)
 
 ---
 
