@@ -76,7 +76,7 @@ EduPulse integrates two measurable, end-to-end verified advanced components dire
 
 ## 🌐 Live Deployment & Demo Credentials
 
-- **Production Deployment URL:** `<INSERT_PRODUCTION_URL>`
+- **Production Deployment URL:** https://edupulse-frontend-sgi4.onrender.com
 - **Local Development URL:** `http://localhost:3000` (API Swagger when enabled: `http://localhost:5000/api/docs`)
 
 Seeded demo accounts (idempotent via `npm run db:seed` — 5 users, 6 courses: `CO3103`, `CO3001`, `CS4010`, `SE4990`, `CO2003`, `CO3005`, 6 enrollments):
@@ -131,4 +131,4 @@ Seeded demo accounts (idempotent via `npm run db:seed` — 5 users, 6 courses: `
 - **Production Deployment, Cloud Blueprint (`render.yaml`) & Runbook:** [DEPLOYMENT.md](./DEPLOYMENT.md)
 - **OWASP Top 10:2021 Security Audit & Hardening Controls:** [SECURITY.md](./SECURITY.md)
 - **Docker cgroups v2 Sandbox Security Audit:** [service/sandbox/docs/security-audit-cgroups.md](./service/sandbox/docs/security-audit-cgroups.md)
-- **Live Demo Script (English) & Backup Video:** [demo/DEMO_SCRIPT_EN.md](./demo/DEMO_SCRIPT_EN.md) | [demo/edupulse-demo.webm](./demo/edupulse-demo.webm)
+- **Live Demo Script (English):** [demo/DEMO_SCRIPT_EN.md](./demo/DEMO_SCRIPT_EN.md)
