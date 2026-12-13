@@ -87,7 +87,8 @@ export function Header() {
     }
     setSavedRole(null);
     setCurrentUser(null);
-    router.push(ROUTES.LOGIN);
+    /* router.push(ROUTES.LOGIN); */
+    router.push(ROUTES.PORTAL);
   };
 
   // Dedicated auth pages use their own specialized layout/header
@@ -243,7 +244,8 @@ export function Header() {
                   ? "bg-[#2563eb] text-white border-[#2563eb] shadow-xs"
                   : "bg-[#f8f9ff] text-[#434655] border-[#e2e8f0] hover:text-[#0b1c30] hover:bg-[#eff4ff] hover:border-[#bfdbfe]"
               }`}
-              title="Chuyển Cổng / Switch Portal"
+              /* title="Chuyển Cổng / Switch Portal" */
+              title="Switch Portal"
             >
               <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Portals</span>

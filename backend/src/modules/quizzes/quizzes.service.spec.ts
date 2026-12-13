@@ -310,7 +310,10 @@ describe('QuizzesService', () => {
         }])
         .mockResolvedValueOnce([]);
 
-      await expect(service.startQuiz(mockQuizId, studentUser)).rejects.toThrow('hết số lần');
+      /* await expect(service.startQuiz(mockQuizId, studentUser)).rejects.toThrow('hết số lần'); */
+      await expect(service.startQuiz(mockQuizId, studentUser)).rejects.toThrow(
+        'maximum number of allowed attempts',
+      );
       expect(mockDb.query).toHaveBeenLastCalledWith(
         expect.stringContaining("SET status = 'submitted'"),
         [15 * 60, 'expired-attempt'],
